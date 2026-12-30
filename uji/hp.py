@@ -89,5 +89,13 @@ ketuk("VPN"); time.sleep(2); t = layar(); foto("32-keluar"); ok("config member i
 ketuk("Masuk"); ketuk("Masuk dengan Google"); time.sleep(6); foto("33-google"); adb("shell", f"am start -W -a android.intent.action.VIEW -d 'nexaku://masuk?tiket={'ab'*24}' -n {A}/com.v2ray.ang.ui.UrlSchemeActivity"); ok("masuk lewat Google", tunggu(lambda: "Akun VPN saya" in layar(), 25), layar()); ketuk("VPN"); time.sleep(2)
 if int(sh("getprop ro.build.version.sdk")) >= 29: sh("cmd uimode night yes"); time.sleep(3); sh(buka); time.sleep(3); foto("11-gelap"); sh("cmd uimode night no")
 sh("wm size 720x1280; wm density 360; settings put system font_scale 1.3"); time.sleep(3); sh(buka); time.sleep(4); foto("12-kecil")
+# seperti kuota yang hanya jalan lewat VPN: sambungan langsung ke situs mana pun tersambung, tapi datanya tidak pernah sampai. Memakai nexaku.com yang asli.
+sh("wm size reset; wm density reset; settings put system font_scale 1.0; setprop debug.nexaku.api ''"); adb("root"); time.sleep(5); adb("wait-for-device"); uid = re.search(r"userId=(\d+)", sh(f"dumpsys package {A}"))[1]
+for ip in ("iptables", "ip6tables"): print(sh(f"{ip} -I OUTPUT -m owner --uid-owner {uid} -p tcp --dport 443 -m length --length 100:65535 -j DROP 2>&1"))
+sh(f"am force-stop {A}"); time.sleep(2); sh(buka); time.sleep(5)
+if "STOP" not in layar(): ketuk("START")
+ok("tersambung lagi", tunggu(lambda: "Tersambung" in layar(), 40), layar()); ketuk("Akun saya" if "Akun saya" in layar() else "Masuk"); ok("sesi palsu ditolak server asli, lewat VPN", tunggu(lambda: "Masuk member" in layar(), 60), layar())
+ketik("Email", "uji-hp-virtual@contoh.id"); ketik("Password", "bukan-sandi-1"); tutupketik(); ketuk("Masuk"); ok("server asli menjawab lewat VPN", tunggu(lambda: re.search("salah|terdaftar", layar()), 60), layar()); foto("34-lewat-vpn")
+ketuk("VPN"); ketuk("STOP"); tunggu(lambda: "Belum tersambung" in layar(), 20); ketuk("Masuk"); ketuk("Masuk"); ok("tanpa VPN memang terhalang", tunggu(lambda: "Tidak bisa menghubungi" in layar(), 60), layar())
 f = sp.run(["adb", "logcat", "-d", "-s", "AndroidRuntime:E"], capture_output=True, text=True).stdout; ok("tidak pernah mogok", "FATAL" not in f, f[-3000:])
 print("GAGAL:", gagal); sys.exit(gagal > 0)

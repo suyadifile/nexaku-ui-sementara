@@ -193,20 +193,88 @@ index d3c9e2a..8abc47c 100644
                  directUplink / sinceLastQueryInSeconds,
                  directDownlink / sinceLastQueryInSeconds
              )
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Jaringan.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Jaringan.kt
+new file mode 100644
+index 0000000..23916c2
+--- /dev/null
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Jaringan.kt
+@@ -0,0 +1,64 @@
++package com.v2ray.ang.nexaku
++
++import com.v2ray.ang.BuildConfig
++import com.v2ray.ang.handler.SettingsManager
++import okhttp3.Call
++import okhttp3.ConnectionPool
++import okhttp3.Credentials
++import okhttp3.EventListener
++import okhttp3.OkHttpClient
++import okhttp3.Request
++import okhttp3.Response
++import java.io.IOException
++import java.net.InetSocketAddress
++import java.net.Proxy
++import java.net.Socket
++import java.util.concurrent.TimeUnit
++
++/**
++ * Jalan ke nexaku.com untuk masuk member, pembaruan, dan statistik.
++ *
++ * Aplikasi VPN tidak ikut lewat VPN-nya sendiri, padahal banyak pelanggan hanya punya internet lewat VPN.
++ * Jadi saat VPN menyala, permintaan dikirim lewat VPN dulu, lalu langsung. Saat mati, langsung saja.
++ */
++internal object Jaringan {
++    private val dasar by lazy {
++        OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).writeTimeout(15, TimeUnit.SECONDS)
++            .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS)) // selalu sambungan baru: jaringan HP sering berganti
++            .build()
++    }
++
++    private class Jejak : EventListener() {
++        @Volatile var terkirim = false
++        override fun requestHeadersStart(call: Call) { terkirim = true }
++    }
++
++    private fun lewatVpn(): OkHttpClient? {
++        val alamat = InetSocketAddress("127.0.0.1", SettingsManager.getHttpPort())
++        try { Socket().use { it.connect(alamat, 500) } } catch (_: IOException) { return null }
++        val nama = SettingsManager.getSocksUsername()
++        val sandi = SettingsManager.getSocksPassword()
++        return dasar.newBuilder().proxy(Proxy(Proxy.Type.HTTP, alamat)).apply {
++            if (nama != null && sandi != null) proxyAuthenticator { _, r ->
++                if (r.request.header("Proxy-Authorization") != null) null
++                else r.request.newBuilder().header("Proxy-Authorization", Credentials.basic(nama, sandi)).build()
++            }
++        }.build()
++    }
++
++    /** Pindah jalan hanya bila permintaan belum sempat terkirim, atau hanya membaca, supaya pembayaran tidak terulang. */
++    @Throws(IOException::class)
++    fun kirim(permintaan: Request): Response {
++        val minta = permintaan.newBuilder().header("User-Agent", "NexakuVPN/${BuildConfig.VERSION_NAME}").build()
++        val jalan = listOfNotNull(lewatVpn(), dasar)
++        jalan.forEachIndexed { i, klien ->
++            val jejak = Jejak()
++            try {
++                return klien.newBuilder().eventListener(jejak).build().newCall(minta).execute()
++            } catch (e: IOException) {
++                if (i == jalan.lastIndex || (jejak.terkirim && minta.method != "GET")) throw e
++            }
++        }
++        throw IOException("tidak ada jalan")
++    }
++}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Member.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Member.kt
 new file mode 100644
-index 0000000..027738f
+index 0000000..b27ee2e
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Member.kt
-@@ -0,0 +1,349 @@
+@@ -0,0 +1,312 @@
 +package com.v2ray.ang.nexaku
 +
 +import android.content.Context
 +import android.os.Build
-+import com.v2ray.ang.BuildConfig
 +import com.v2ray.ang.handler.AngConfigManager
 +import com.v2ray.ang.handler.MmkvManager
-+import com.v2ray.ang.handler.SettingsManager
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.NonCancellable
 +import kotlinx.coroutines.flow.MutableStateFlow
@@ -214,11 +282,8 @@ index 0000000..027738f
 +import kotlinx.coroutines.sync.Mutex
 +import kotlinx.coroutines.sync.withLock
 +import kotlinx.coroutines.withContext
-+import okhttp3.ConnectionPool
-+import okhttp3.Credentials
 +import okhttp3.MediaType
 +import okhttp3.MediaType.Companion.toMediaType
-+import okhttp3.OkHttpClient
 +import okhttp3.Request
 +import okhttp3.RequestBody
 +import okio.BufferedSink
@@ -227,19 +292,11 @@ index 0000000..027738f
 +import org.json.JSONObject
 +import java.io.File
 +import java.io.IOException
-+import java.net.ConnectException
-+import java.net.InetSocketAddress
-+import java.net.NoRouteToHostException
-+import java.net.Proxy
-+import java.net.SocketTimeoutException
-+import java.net.UnknownHostException
 +import java.security.MessageDigest
 +import java.security.SecureRandom
 +import java.text.SimpleDateFormat
 +import java.util.Locale
 +import java.util.TimeZone
-+import java.util.concurrent.TimeUnit
-+import javax.net.ssl.SSLHandshakeException
 +
 +/** Kegagalan yang pesannya boleh dibaca pelanggan. status 0 berarti server tidak terjangkau. */
 +class Gagal(val status: Int, val pesan: String, val butuhPin: Boolean = false) : Exception(pesan)
@@ -334,41 +391,17 @@ index 0000000..027738f
 +        override fun writeTo(sink: BufferedSink) { sink.write(isi) }
 +    }
 +
-+    private val langsung by lazy {
-+        OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).followRedirects(false).build()
-+    }
-+
-+    // Perintah seperti membayar selalu memakai sambungan baru, bukan sambungan lama yang mungkin sudah mati.
-+    private val segar by lazy { langsung.newBuilder().connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS)).build() }
-+
-+    private fun belumTerkirim(e: IOException) = e is ConnectException || e is UnknownHostException || e is NoRouteToHostException ||
-+        e is SSLHandshakeException || (e is SocketTimeoutException && e.message.orEmpty().contains("connect", true))
-+
 +    private fun panggil(metode: String, jalur: String, isi: JSONObject? = null, pin: String? = null, sesi: Boolean = true): String {
 +        val token = if (sesi) data.optString("token") else ""
 +        if (sesi && token.isEmpty()) throw Gagal(401, "Masuk dulu.")
-+        fun permintaan() = Request.Builder().url(dasar + jalur)
-+            .header("User-Agent", "NexakuVPN/${BuildConfig.VERSION_NAME}")
++        val permintaan = Request.Builder().url(dasar + jalur)
 +            .method(metode, if (metode == "GET") null else SekaliKirim((isi ?: JSONObject()).toString()))
 +            .apply {
 +                if (token.isNotEmpty()) header("Authorization", "Bearer $token")
 +                if (pin != null) header("X-Pin", pin)
-+            }
-+        val klien = if (metode == "GET") langsung else segar
++            }.build()
 +        try {
-+            val jawab = try {
-+                klien.newCall(permintaan().build()).execute()
-+            } catch (e: IOException) {
-+                if (!belumTerkirim(e)) throw e
-+                // Kuota HP kadang hanya jalan lewat VPN: coba sekali lagi melalui sambungan VPN yang sedang aktif.
-+                val sandi = Credentials.basic(SettingsManager.getSocksUsername().orEmpty(), SettingsManager.getSocksPassword().orEmpty())
-+                klien.newBuilder().proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", SettingsManager.getHttpPort())))
-+                    .proxyAuthenticator { _, r ->
-+                        if (r.request.header("Proxy-Authorization") != null) null
-+                        else r.request.newBuilder().header("Proxy-Authorization", sandi).build()
-+                    }.build().newCall(permintaan().build()).execute()
-+            }
-+            jawab.use { r ->
++            Jaringan.kirim(permintaan).use { r ->
 +                val teks = r.body?.string().orEmpty()
 +                if (r.isSuccessful) return teks
 +                val sebab = try { JSONObject(teks).optString("detail") } catch (_: JSONException) { "" }
@@ -1902,10 +1935,10 @@ index 0000000..7541f4c
 +}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Pembaruan.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Pembaruan.kt
 new file mode 100644
-index 0000000..d8f5b7e
+index 0000000..a9810d4
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Pembaruan.kt
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,121 @@
 +package com.v2ray.ang.nexaku
 +
 +import android.content.Context
@@ -1917,11 +1950,11 @@ index 0000000..d8f5b7e
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.ensureActive
 +import kotlinx.coroutines.withContext
++import okhttp3.Request
++import okhttp3.Response
 +import org.json.JSONObject
 +import java.io.File
 +import java.io.IOException
-+import java.net.HttpURLConnection
-+import java.net.URL
 +import java.security.MessageDigest
 +
 +/** Versi baru yang tersedia di nexaku.com. */
@@ -1939,11 +1972,7 @@ index 0000000..d8f5b7e
 +    private const val JEDA_MS = 20L * 60 * 60 * 1000
 +    private const val BATAS = 80L * 1024 * 1024
 +
-+    private fun sambung(alamat: String) = (URL(alamat).openConnection() as HttpURLConnection).apply {
-+        connectTimeout = 10000
-+        readTimeout = 20000
-+        setRequestProperty("User-Agent", "NexakuVPN/${BuildConfig.VERSION_NAME}")
-+    }
++    private fun sambung(alamat: String): Response = Jaringan.kirim(Request.Builder().url(alamat).build())
 +
 +    private fun baca(teks: String): Rilis? {
 +        val d = JSONObject(teks)
@@ -1957,14 +1986,14 @@ index 0000000..d8f5b7e
 +    suspend fun periksa(): Rilis? = withContext(Dispatchers.IO) {
 +        val c = sambung("$ALAMAT?abi=${Build.SUPPORTED_ABIS.firstOrNull().orEmpty()}")
 +        try {
-+            if (c.responseCode != 200) throw IOException("server menjawab ${c.responseCode}")
-+            val teks = c.inputStream.bufferedReader().use { it.readText() }
++            if (c.code != 200) throw IOException("server menjawab ${c.code}")
++            val teks = c.body?.string().orEmpty()
 +            val r = baca(teks)
 +            MmkvManager.encodeSettings(KEY_FOUND, if (r == null) "" else teks)
 +            MmkvManager.encodeSettings(KEY_LAST, System.currentTimeMillis().toString())
 +            r
 +        } finally {
-+            c.disconnect()
++            c.close()
 +        }
 +    }
 +
@@ -1986,10 +2015,10 @@ index 0000000..d8f5b7e
 +        val sementara = File(folder, "unduhan.tmp")
 +        val c = sambung(r.url)
 +        try {
-+            if (c.responseCode != 200) throw IOException("server menjawab ${c.responseCode}")
++            if (c.code != 200) throw IOException("server menjawab ${c.code}")
 +            var dapat = 0L
 +            var persen = -1
-+            c.inputStream.use { masuk ->
++            (c.body ?: throw IOException("kosong")).byteStream().use { masuk ->
 +                sementara.outputStream().use { keluar ->
 +                    val b = ByteArray(64 * 1024)
 +                    while (true) {
@@ -2008,7 +2037,7 @@ index 0000000..d8f5b7e
 +            if (!sementara.renameTo(jadi)) throw IOException("penyimpanan penuh")
 +            jadi
 +        } finally {
-+            c.disconnect()
++            c.close()
 +            sementara.delete()
 +        }
 +    }
@@ -2033,10 +2062,10 @@ index 0000000..d8f5b7e
 +}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Statistik.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Statistik.kt
 new file mode 100644
-index 0000000..599220d
+index 0000000..c26ea5d
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Statistik.kt
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,77 @@
 +package com.v2ray.ang.nexaku
 +
 +import android.os.Build
@@ -2046,9 +2075,10 @@ index 0000000..599220d
 +import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.launch
++import okhttp3.MediaType.Companion.toMediaType
++import okhttp3.Request
++import okhttp3.RequestBody.Companion.toRequestBody
 +import org.json.JSONObject
-+import java.net.HttpURLConnection
-+import java.net.URL
 +import java.util.UUID
 +
 +/**
@@ -2102,23 +2132,9 @@ index 0000000..599220d
 +                    put("device", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
 +                }.toString().toByteArray()
 +
-+                val conn = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
-+                    requestMethod = "POST"
-+                    connectTimeout = 8000
-+                    readTimeout = 8000
-+                    doOutput = true
-+                    setRequestProperty("Content-Type", "application/json")
-+                    setRequestProperty("User-Agent", "NexakuVPN/${BuildConfig.VERSION_NAME}")
-+                }
-+                try {
-+                    conn.outputStream.use { it.write(body) }
-+                    if (conn.responseCode in 200..299) {
-+                        MmkvManager.encodeSettings(KEY_LAST, now.toString())
-+                    } else {
-+                        LogUtil.w(message = "Statistik: server answered ${conn.responseCode}")
-+                    }
-+                } finally {
-+                    conn.disconnect()
++                Jaringan.kirim(Request.Builder().url(ENDPOINT).post(body.toRequestBody("application/json".toMediaType())).build()).use { r ->
++                    if (r.isSuccessful) MmkvManager.encodeSettings(KEY_LAST, now.toString())
++                    else LogUtil.w(message = "Statistik: server answered ${r.code}")
 +                }
 +            } catch (e: Exception) {
 +                // Gagal (offline / server mati) tidak boleh mengganggu aplikasi; coba lagi saat dibuka berikutnya.

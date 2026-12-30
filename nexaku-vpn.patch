@@ -545,7 +545,7 @@ index 0000000..d1841ab
 +}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt
 new file mode 100644
-index 0000000..2f86413
+index 0000000..e402db3
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt
 @@ -0,0 +1,553 @@
@@ -646,7 +646,7 @@ index 0000000..2f86413
 +    }
 +
 +    /** Untuk pembelian: bila member memakai PIN, PIN diminta lalu dicoba lagi. */
-+    fun bayar(pinnya: String? = null, blok: suspend (String?) -> Unit) = mulai {
++    fun bayar(pinnya: String? = null, blok: suspend (String?) -> Unit): Unit = mulai {
 +        try { blok(pinnya) } catch (e: Gagal) {
 +            if (!e.butuhPin) throw e
 +            galatPin = e.pesan

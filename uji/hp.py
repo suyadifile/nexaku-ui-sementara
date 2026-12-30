@@ -53,7 +53,12 @@ sh("input keyevent HOME"); time.sleep(5); sh(buka); time.sleep(4); t = layar(); 
 sh("cmd statusbar expand-notifications"); time.sleep(3); foto("8-notifikasi"); t = layar(); ok("notifikasi", "Nexaku" in t and not re.search("suyadi|v2rayng", t, re.I), t); sh("cmd statusbar collapse"); time.sleep(2)
 ketuk("Kelola"); ketuk("Hapus"); n = len([x for x in pohon().iter("node") if x.get("text") == "Hapus"]); ketuk("Hapus", n - 1); time.sleep(3); t = layar(); ok("akun yang sedang tersambung tidak terhapus", "Nexaku-Budi-1" in t, t); ketuk("Kembali")
 ketuk("STOP"); ok("terputus", tunggu(lambda: "Belum tersambung" in layar(), 20), layar())
-ketuk("Menu"); foto("9-menu"); t = layar(); ok("statistik bisa dimatikan", "Statistik anonim: nyala" in t, t); ketuk("Pengaturan"); time.sleep(3); foto("10-pengaturan"); sh("input keyevent BACK"); time.sleep(2)
+ketuk("Menu"); foto("9-menu"); t = layar(); ok("menu pembaruan", re.search("Periksa pembaruan|Perbarui aplikasi", t) and "Versi " in t, t)
+if "Perbarui aplikasi" in t: # server sedang menawarkan versi uji untuk HP virtual
+    ketuk("Perbarui aplikasi"); ok("versi baru ditawarkan", tunggu(lambda: "Ukuran" in layar() and "Perbarui" in layar(), 20), layar()); foto("13-pembaruan"); sh(f"appops set {A} REQUEST_INSTALL_PACKAGES allow"); ketuk("Perbarui")
+    fokus = lambda: "".join(x for x in sh("dumpsys window").splitlines() if "mCurrentFocus" in x); ok("terunduh, pemasang Android terbuka", tunggu(lambda: "packageinstaller" in fokus().lower(), 120), fokus() + layar()); foto("14-pemasang")
+    sh("input keyevent BACK"); time.sleep(3); t = layar(); ok("kembali ke aplikasi, tinggal pasang", "Siap dipasang" in t, t); foto("15-siap"); ketuk("Tutup"); ketuk("Menu"); t = layar()
+ok("statistik bisa dimatikan", "Statistik anonim: nyala" in t, t); ketuk("Pengaturan"); time.sleep(3); foto("10-pengaturan"); sh("input keyevent BACK"); time.sleep(2)
 adb("shell", f"am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'halo ini bukan config' -n {A}/com.v2ray.ang.ui.UrlSchemeActivity"); time.sleep(4); t = layar(); ok("teks sembarangan tidak merusak", "START" in t and "Nexaku-Budi-1" in t, t)
 if int(sh("getprop ro.build.version.sdk")) >= 29: sh("cmd uimode night yes"); time.sleep(3); sh(buka); time.sleep(3); foto("11-gelap"); sh("cmd uimode night no")
 sh("wm size 720x1280; wm density 360; settings put system font_scale 1.3"); time.sleep(3); sh(buka); time.sleep(4); foto("12-kecil")

@@ -9,3 +9,7 @@ Setiap perubahan di cabang ini dirakit dan diuji di HP virtual. APK di cabang `h
 ## Privasi
 
 Aplikasi mengirim statistik anonim ke nexaku.com paling banyak sekali sehari: ID acak buatan aplikasi, versi aplikasi, versi Android, jenis CPU, dan model HP. Tidak dikirim: config, akun, situs yang dibuka, atau isi lalu lintas. Bisa dimatikan di Menu, Statistik anonim.
+
+## Pembaruan
+
+Aplikasi menanyakan versi terbaru ke nexaku.com paling banyak sekali sehari dan saat Menu, Periksa pembaruan ditekan. APK diunduh dari nexaku.com, sidiknya dicocokkan, lalu dipasang lewat pemasang Android.

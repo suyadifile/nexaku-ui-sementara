@@ -87,7 +87,6 @@ if int(sh("getprop ro.build.version.sdk")) >= 29: ok("QRIS tersimpan di galeri",
 else: sh("input keyevent BACK"); time.sleep(2)
 ok("saldo masuk sendiri", tunggu(lambda: "Saldo masuk Rp20.537" in layar(), 60), layar())
 cari("Beli paket data"); tunggu(lambda: "Nomor HP yang diisi" in layar(), 15); time.sleep(2); ketik("Nomor HP yang diisi", "081234567890")
-if "Kartu Telkomsel" not in layar(): foto("35-ulang"); print("ketik ulang", sh("dumpsys input_method | grep -E 'mInputShown|mServedView'")); ketik("Nomor HP yang diisi", "081234567890")
 tutupketik(); foto("35-data")
 if int(sh("getprop ro.build.version.sdk")) < 29: sh("input tap 550 880"); time.sleep(3) # pembaca layar Android 9 menyimpan tampilan lama selama kolom masih aktif
 t = layar(); ok("paket sesuai kartu", "Kartu Telkomsel" in t and "Rp14.500" in t and "Sedang tutup" in t and "XL Data" not in t and "Telkomsel 5.000" not in t, t)

@@ -187,10 +187,10 @@ index d3c9e2a..8abc47c 100644
              )
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/NexakuHome.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/NexakuHome.kt
 new file mode 100644
-index 0000000..9d20a06
+index 0000000..c086f49
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/NexakuHome.kt
-@@ -0,0 +1,612 @@
+@@ -0,0 +1,617 @@
 +package com.v2ray.ang.nexaku
 +
 +import android.content.Context
@@ -588,6 +588,11 @@ index 0000000..9d20a06
 +                baris("Pilih aplikasi yang memakai VPN", MainDestination.PerAppProxy)
 +                baris("Langganan", MainDestination.Subscriptions)
 +                baris("Pengaturan", MainDestination.Settings)
++                var statistik by remember { mutableStateOf(Statistik.isEnabled()) }
++                DropdownMenuItem(
++                    text = { Text(if (statistik) "Statistik anonim: nyala" else "Statistik anonim: mati", color = w.teks) },
++                    onClick = { statistik = !statistik; Statistik.setEnabled(statistik) },
++                )
 +            }
 +        }
 +    }
@@ -803,12 +808,108 @@ index 0000000..9d20a06
 +        if (ket != null) Text(ket, color = w.redup, fontSize = 13.sp)
 +    }
 +}
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Statistik.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Statistik.kt
+new file mode 100644
+index 0000000..599220d
+--- /dev/null
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Statistik.kt
+@@ -0,0 +1,90 @@
++package com.v2ray.ang.nexaku
++
++import android.os.Build
++import com.v2ray.ang.BuildConfig
++import com.v2ray.ang.handler.MmkvManager
++import com.v2ray.ang.util.LogUtil
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import org.json.JSONObject
++import java.net.HttpURLConnection
++import java.net.URL
++import java.util.UUID
++
++/**
++ * Statistik pemakaian anonim untuk Nexaku: berapa perangkat memasang dan memakai aplikasi.
++ *
++ * Yang dikirim: ID acak (dibuat aplikasi, bukan ID perangkat), versi aplikasi, versi Android,
++ * jenis CPU (ABI), dan merek/model HP. TIDAK dikirim: config, akun, IP tujuan, riwayat, atau isi lalu lintas.
++ * Dikirim paling banyak sekali per ~20 jam saat aplikasi dibuka atau VPN dipakai, tanpa mengganggu pemakaian bila gagal.
++ */
++object Statistik {
++    const val ENDPOINT = "https://nexaku.com/v1/app/ping"
++
++    private const val KEY_ENABLED = "nexaku_stats_enabled"
++    private const val KEY_ID = "nexaku_install_id"
++    private const val KEY_LAST = "nexaku_stats_last"
++    private const val MIN_INTERVAL_MS = 20L * 60 * 60 * 1000
++
++    fun isEnabled(): Boolean = MmkvManager.decodeSettingsBool(KEY_ENABLED, true)
++
++    fun setEnabled(enabled: Boolean) {
++        MmkvManager.encodeSettings(KEY_ENABLED, enabled)
++    }
++
++    private fun installId(): String {
++        val saved = MmkvManager.decodeSettingsString(KEY_ID)
++        if (!saved.isNullOrBlank()) return saved
++        val fresh = UUID.randomUUID().toString()
++        MmkvManager.encodeSettings(KEY_ID, fresh)
++        return fresh
++    }
++
++    /** Panggil saat aplikasi dibuka. Aman dipanggil berulang; jaringan dikerjakan di thread IO. */
++    fun pingIfDue() {
++        if (!isEnabled()) return
++        val now = System.currentTimeMillis()
++        val last = MmkvManager.decodeSettingsString(KEY_LAST)?.toLongOrNull() ?: 0L
++        if (now - last in 0 until MIN_INTERVAL_MS) return
++        val firstTime = last == 0L
++        val id = installId()
++
++        CoroutineScope(Dispatchers.IO).launch {
++            try {
++                val body = JSONObject().apply {
++                    put("install_id", id)
++                    put("event", if (firstTime) "install" else "open")
++                    put("app_version", BuildConfig.VERSION_NAME)
++                    put("version_code", BuildConfig.VERSION_CODE)
++                    put("package", BuildConfig.APPLICATION_ID)
++                    put("android_sdk", Build.VERSION.SDK_INT)
++                    put("abi", Build.SUPPORTED_ABIS.firstOrNull().orEmpty())
++                    put("device", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
++                }.toString().toByteArray()
++
++                val conn = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
++                    requestMethod = "POST"
++                    connectTimeout = 8000
++                    readTimeout = 8000
++                    doOutput = true
++                    setRequestProperty("Content-Type", "application/json")
++                    setRequestProperty("User-Agent", "NexakuVPN/${BuildConfig.VERSION_NAME}")
++                }
++                try {
++                    conn.outputStream.use { it.write(body) }
++                    if (conn.responseCode in 200..299) {
++                        MmkvManager.encodeSettings(KEY_LAST, now.toString())
++                    } else {
++                        LogUtil.w(message = "Statistik: server answered ${conn.responseCode}")
++                    }
++                } finally {
++                    conn.disconnect()
++                }
++            } catch (e: Exception) {
++                // Gagal (offline / server mati) tidak boleh mengganggu aplikasi; coba lagi saat dibuka berikutnya.
++                LogUtil.w(message = "Statistik: ping failed: ${e.javaClass.simpleName}")
++            }
++        }
++    }
++}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/TrafficMonitor.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/TrafficMonitor.kt
 new file mode 100644
-index 0000000..f28e83d
+index 0000000..b8a6146
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/TrafficMonitor.kt
-@@ -0,0 +1,92 @@
+@@ -0,0 +1,95 @@
 +package com.v2ray.ang.nexaku
 +
 +import android.os.SystemClock
@@ -843,6 +944,7 @@ index 0000000..f28e83d
 +
 +    // Hanya dipakai di proses daemon (penulis).
 +    private var current = TrafficSnapshot()
++    private var hitung = 0
 +
 +    @Synchronized
 +    fun publish(upBps: Double, downBps: Double, upBytes: Long, downBytes: Long) {
@@ -857,6 +959,8 @@ index 0000000..f28e83d
 +            startedAt = if (old.startedAt > 0L) old.startedAt else SystemClock.elapsedRealtime() - 3000L,
 +        )
 +        store.encode(KEY_DATA, encode(current))
++        // Pelanggan yang jarang membuka aplikasi tetap terhitung aktif selama VPN-nya dipakai.
++        if (hitung++ % 600 == 20) Statistik.pingIfDue()
 +    }
 +
 +    @Synchronized
@@ -1061,7 +1165,7 @@ index cc1e537..b48aad7 100644
  }
  
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainActivity.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainActivity.kt
-index 8e0cabc..1ef78fd 100644
+index 8e0cabc..61e1a43 100644
 --- a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainActivity.kt
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainActivity.kt
 @@ -30,7 +30,7 @@ import com.v2ray.ang.ui.mobile.SubSettingActivity
@@ -1073,15 +1177,16 @@ index 8e0cabc..1ef78fd 100644
  import com.v2ray.ang.ui.mobile.server.ProfileEditorResult
  import com.v2ray.ang.ui.mobile.server.ServerCustomConfigActivity
  import com.v2ray.ang.ui.mobile.server.ServerGroupActivity
-@@ -92,6 +92,7 @@ open class MainActivity : HelperBaseComponentActivity() {
+@@ -92,6 +92,8 @@ open class MainActivity : HelperBaseComponentActivity() {
  
      override fun onCreate(savedInstanceState: Bundle?) {
          super.onCreate(savedInstanceState)
 +        com.v2ray.ang.nexaku.TrafficMonitor.ensureDefaults()
++        com.v2ray.ang.nexaku.Statistik.pingIfDue()
          mainViewModel.onAction(MainAction.Initialize)
  
          checkAndRequestPermission(PermissionType.POST_NOTIFICATIONS) {}
-@@ -123,7 +124,7 @@ open class MainActivity : HelperBaseComponentActivity() {
+@@ -123,7 +125,7 @@ open class MainActivity : HelperBaseComponentActivity() {
          onAction: (MainAction) -> Unit,
          onNavigate: (MainDestination) -> Unit
      ) {

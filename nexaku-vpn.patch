@@ -195,10 +195,10 @@ index d3c9e2a..8abc47c 100644
              )
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Member.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Member.kt
 new file mode 100644
-index 0000000..d1841ab
+index 0000000..027738f
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Member.kt
-@@ -0,0 +1,344 @@
+@@ -0,0 +1,349 @@
 +package com.v2ray.ang.nexaku
 +
 +import android.content.Context
@@ -214,6 +214,7 @@ index 0000000..d1841ab
 +import kotlinx.coroutines.sync.Mutex
 +import kotlinx.coroutines.sync.withLock
 +import kotlinx.coroutines.withContext
++import okhttp3.ConnectionPool
 +import okhttp3.Credentials
 +import okhttp3.MediaType
 +import okhttp3.MediaType.Companion.toMediaType
@@ -337,6 +338,9 @@ index 0000000..d1841ab
 +        OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).followRedirects(false).build()
 +    }
 +
++    // Perintah seperti membayar selalu memakai sambungan baru, bukan sambungan lama yang mungkin sudah mati.
++    private val segar by lazy { langsung.newBuilder().connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS)).build() }
++
 +    private fun belumTerkirim(e: IOException) = e is ConnectException || e is UnknownHostException || e is NoRouteToHostException ||
 +        e is SSLHandshakeException || (e is SocketTimeoutException && e.message.orEmpty().contains("connect", true))
 +
@@ -350,14 +354,15 @@ index 0000000..d1841ab
 +                if (token.isNotEmpty()) header("Authorization", "Bearer $token")
 +                if (pin != null) header("X-Pin", pin)
 +            }
++        val klien = if (metode == "GET") langsung else segar
 +        try {
 +            val jawab = try {
-+                langsung.newCall(permintaan().build()).execute()
++                klien.newCall(permintaan().build()).execute()
 +            } catch (e: IOException) {
 +                if (!belumTerkirim(e)) throw e
 +                // Kuota HP kadang hanya jalan lewat VPN: coba sekali lagi melalui sambungan VPN yang sedang aktif.
 +                val sandi = Credentials.basic(SettingsManager.getSocksUsername().orEmpty(), SettingsManager.getSocksPassword().orEmpty())
-+                langsung.newBuilder().proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", SettingsManager.getHttpPort())))
++                klien.newBuilder().proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", SettingsManager.getHttpPort())))
 +                    .proxyAuthenticator { _, r ->
 +                        if (r.request.header("Proxy-Authorization") != null) null
 +                        else r.request.newBuilder().header("Proxy-Authorization", sandi).build()
@@ -545,7 +550,7 @@ index 0000000..d1841ab
 +}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt
 new file mode 100644
-index 0000000..e402db3
+index 0000000..82bea6d
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt
 @@ -0,0 +1,553 @@
@@ -904,7 +909,7 @@ index 0000000..e402db3
 +@Composable
 +private fun Petak(w: Warna, atas: String, bawah: String?, pilih: Boolean, modifier: Modifier, onClick: () -> Unit) = Column(
 +    modifier.heightIn(min = 60.dp).clip(RoundedCornerShape(20.dp)).background(if (pilih) w.lembut else w.kotak)
-+        .border(if (pilih) 2.dp else 1.dp, if (pilih) w.aksen else w.tepi, RoundedCornerShape(20.dp)).clickable(role = Role.RadioButton, onClick = onClick).padding(8.dp),
++        .border(if (pilih) 2.dp else 1.dp, if (pilih) w.aksen else w.redup.copy(alpha = .35f), RoundedCornerShape(20.dp)).clickable(role = Role.RadioButton, onClick = onClick).padding(8.dp),
 +    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
 +) {
 +    Text(atas, color = w.teks, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
@@ -1104,7 +1109,7 @@ index 0000000..e402db3
 +}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/NexakuHome.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/NexakuHome.kt
 new file mode 100644
-index 0000000..528598a
+index 0000000..7541f4c
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/NexakuHome.kt
 @@ -0,0 +1,783 @@
@@ -1390,8 +1395,8 @@ index 0000000..528598a
 +                BarisAtas(w, rilis != null, { pembaruan = true }, { hotspot = true }, onNavigate)
 +                LazyColumn(
 +                    Modifier.weight(1f).widthIn(max = 560.dp).fillMaxWidth(),
-+                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 14.dp),
-+                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
++                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 8.dp),
++                    verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
 +                ) {
 +                    rilis?.let { baru ->
 +                        item {
@@ -1416,7 +1421,7 @@ index 0000000..528598a
 +                                    vm.formatStatus(state.status), color = w.aksen, fontSize = 14.sp, textAlign = TextAlign.Center,
 +                                    modifier = Modifier.clip(RoundedCornerShape(14.dp))
 +                                        .clickable(role = Role.Button) { onAction(MainAction.TestCurrentServer) }
-+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
++                                        .padding(horizontal = 14.dp, vertical = 6.dp),
 +                                )
 +                            } else {
 +                                Text(
@@ -1700,7 +1705,7 @@ index 0000000..528598a
 +        .25f, .6f, infiniteRepeatable(tween(1900), RepeatMode.Reverse), label = "denyut",
 +    ).value else 0f
 +    Box(
-+        Modifier.padding(top = 14.dp, bottom = 16.dp).size(248.dp, 214.dp)
++        Modifier.padding(top = 4.dp, bottom = 8.dp).size(248.dp, 214.dp)
 +            .clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onClick),
 +    ) {
 +        Canvas(Modifier.fillMaxSize()) {
@@ -1745,7 +1750,7 @@ index 0000000..528598a
 +            Text(laju.first, color = w.teks, fontSize = 26.sp, fontWeight = FontWeight.Bold)
 +            Text(laju.second, color = w.redup, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
 +        }
-+        if (jalan) Canvas(Modifier.fillMaxWidth().height(24.dp).padding(vertical = 3.dp)) {
++        if (jalan) Canvas(Modifier.fillMaxWidth().height(16.dp).padding(vertical = 2.dp)) {
 +            if (riwayat.size >= 2) {
 +                val puncak = riwayat.max().coerceAtLeast(1f)
 +                val p = Path()

@@ -550,10 +550,10 @@ index 0000000..027738f
 +}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt
 new file mode 100644
-index 0000000..82bea6d
+index 0000000..2f6f88b
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt
-@@ -0,0 +1,553 @@
+@@ -0,0 +1,557 @@
 +package com.v2ray.ang.nexaku
 +
 +import android.content.ContentValues
@@ -688,6 +688,10 @@ index 0000000..82bea6d
 +        }
 +    }
 +
++    // Layar baru dan setiap pesan selalu terlihat dari atas.
++    val gulir = rememberScrollState()
++    LaunchedEffect(kini, pesan, kerja.galat) { gulir.scrollTo(0) }
++
 +    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
 +        if (kini != "akun" && kini != "masuk") Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
 +            TextButton(onClick = { if (!kerja.sibuk) ke("") }) { Text("Kembali", color = w.aksen, fontSize = 16.sp) }
@@ -699,7 +703,7 @@ index 0000000..82bea6d
 +            )
 +        }
 +        Column(
-+            Modifier.weight(1f).widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 24.dp),
++            Modifier.weight(1f).widthIn(max = 560.dp).fillMaxWidth().verticalScroll(gulir).padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 24.dp),
 +            verticalArrangement = Arrangement.spacedBy(12.dp),
 +        ) {
 +            pesan?.let { Kabar(w, it, false) }

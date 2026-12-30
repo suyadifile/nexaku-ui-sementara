@@ -1,6 +1,6 @@
 # Nexaku VPN
 
-Aplikasi VPN Android untuk akun Nexaku: tempel config, tekan START. Tanpa login.
+Aplikasi VPN Android untuk akun Nexaku: tempel config, tekan START. Login member tidak wajib; kalau masuk, akun VPN, beli, perpanjang, dan isi saldo ada di dalam aplikasi.
 
 Dasar kode: [v2rayNG](https://github.com/2dust/v2rayNG) oleh 2dust (GPL-3.0). Perubahan Nexaku ada di `nexaku-vpn.patch` dan ikut berlisensi GPL-3.0.
 

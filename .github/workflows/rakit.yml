@@ -79,6 +79,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           gh release download -R XTLS/Xray-core -p Xray-linux-64.zip && unzip -q Xray-linux-64.zip -d xray
           (./xray/xray run -c uji/server.json > server.log 2>&1 &)
+          (python3 uji/api.py > api.log 2>&1 &)
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}

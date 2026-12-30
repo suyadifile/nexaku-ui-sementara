@@ -30,17 +30,17 @@ def foto(n): open(f"hasil/{n}.png", "wb").write(sp.run(["adb", "exec-out", "scre
 def srv(): return open("server.log").read()
 buka = f"am start -W -n {A}/com.v2ray.ang.ui.mobile.main.MainActivity"
 link = "vless://11111111-2222-4333-8444-555555555555@10.0.2.2:18080?encryption=none&security=none&type=ws&path=%2Fvless#Nexaku-Budi-1"
-sh("settings put global hide_error_dialogs 1"); apk = glob.glob("apk/*x86_64*.apk")[0]; r = adb("install", "-g", apk, t=300); ok("terpasang", "Success" in r.stdout, r.stdout + r.stderr)
+sh("settings put global hide_error_dialogs 1; setprop debug.nexaku.api http://10.0.2.2:8099"); apk = glob.glob("apk/*x86_64*.apk")[0]; r = adb("install", "-g", apk, t=300); ok("terpasang", "Success" in r.stdout, r.stdout + r.stderr)
 print(sh(f"cmd package resolve-activity --brief {A}")); time.sleep(15); sh(f"monkey -p {A} -c android.intent.category.LAUNCHER 1"); time.sleep(10)
-t = layar(); foto("1-kosong"); ok("layar awal", all(x in t for x in ["Nexaku VPN", "START", "Tempel config", "Pindai QR", "Portal Nexaku"]), t); ok("tanpa merek lain", not re.search("suyadi|v2rayng", t, re.I), t)
-ketuk("START"); t = layar(); ok("START tanpa akun membuka pilihan", "Tambah akun VPN" in t, t); foto("2-tambah"); ketuk("Batal")
+t = layar(); foto("1-kosong"); ok("layar awal", all(x in t for x in ["Nexaku VPN", "START", "Unduh", "Unggah", "Belum ada config", "Tempel config", "Kelola config", "Masuk"]), t); ok("tanpa merek lain", not re.search("suyadi|v2rayng", t, re.I), t)
+ketuk("START"); t = layar(); ok("START tanpa akun membuka pilihan", "Tambah akun VPN" in t and "Masuk member" in t, t); foto("2-tambah"); ketuk("Batal")
 # akun lewat link web, seperti yang dikirim di WhatsApp
 adb("shell", f"am start -W -a android.intent.action.VIEW -d 'https://nexaku.com/app#{quote(link, safe='')}' -n {A}/com.v2ray.ang.ui.UrlSchemeActivity"); time.sleep(6)
 t = layar(); foto("3-akun"); ok("link memasukkan akun", "Nexaku-Budi-1" in t and "VLESS, 10.0.2.2" in t, t)
 # salin, hapus, lalu tempel dari papan klip
-ketuk("Kelola"); foto("4-daftar"); ketuk("Salin"); time.sleep(2); ketuk("Hapus"); t = layar(); ok("tanya sebelum menghapus", "Hapus akun ini?" in t, t)
-n = len([x for x in pohon().iter("node") if x.get("text") == "Hapus"]); ketuk("Hapus", n - 1); time.sleep(3); t = layar(); ok("akun terhapus", "Belum ada akun" in t, t); ketuk("Kembali"); time.sleep(1)
-ketuk("Tempel config"); ok("tempel config", tunggu(lambda: "Akun yang dipakai" in layar() and "Nexaku-Budi-1" in layar(), 15), layar())
+ketuk("Kelola config"); foto("4-daftar"); ketuk("Salin"); time.sleep(2); ketuk("Hapus"); t = layar(); ok("tanya sebelum menghapus", "Hapus akun ini?" in t, t)
+n = len([x for x in pohon().iter("node") if x.get("text") == "Hapus"]); ketuk("Hapus", n - 1); time.sleep(3); t = layar(); ok("akun terhapus", "Belum ada config" in t, t); ketuk("Kembali"); time.sleep(1)
+ketuk("Tempel config"); ok("tempel config", tunggu(lambda: "Nexaku-Budi-1" in layar(), 15), layar())
 # sambungkan
 ketuk("START"); time.sleep(4)
 for b in ("OK", "Oke", "ALLOW", "Allow"):
@@ -48,10 +48,10 @@ for b in ("OK", "Oke", "ALLOW", "Allow"):
 s = tunggu(lambda: "Tersambung" in layar(), 40); t = layar(); ok("tersambung", s and "STOP" in t, t); time.sleep(6)
 ok("lalu lintas lewat server VPN", tunggu(lambda: "accepted" in srv(), 40), srv()[-900:]); foto("5-tersambung")
 ketuk("Ketuk untuk tes koneksi", wajib=False); ok("tes koneksi", tunggu(lambda: "Internet lancar" in layar(), 40), layar()); foto("6-tes")
-geser = lambda: (sh("input swipe 500 1500 500 600 600"), time.sleep(2), "Bagikan ke hotspot" in layar())[-1]; tunggu(geser, 25); t = layar(); foto("7-bawah"); ok("kecepatan dan hotspot tampil", "Unggah" in t and "Bagikan ke hotspot" in t, t); [sh("input swipe 500 600 500 1500 600") for _ in range(3)]; time.sleep(1)
+t = layar(); foto("7-kecepatan"); ok("kecepatan tampil", re.search(r"Total [\d.]+ (KB|MB)", t), t)
 sh("input keyevent HOME"); time.sleep(5); sh(buka); time.sleep(4); t = layar(); ok("tetap tersambung setelah ditutup", "Tersambung" in t, t); m = re.search(r"(\d\d):(\d\d):(\d\d)", t); ok("lama sambungan tidak mengulang", m and int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]) >= 15, t)
 sh("cmd statusbar expand-notifications"); time.sleep(3); foto("8-notifikasi"); t = layar(); ok("notifikasi", "Nexaku" in t and not re.search("suyadi|v2rayng", t, re.I), t); sh("cmd statusbar collapse"); time.sleep(2)
-ketuk("Kelola"); ketuk("Hapus"); n = len([x for x in pohon().iter("node") if x.get("text") == "Hapus"]); ketuk("Hapus", n - 1); time.sleep(3); t = layar(); ok("akun yang sedang tersambung tidak terhapus", "Nexaku-Budi-1" in t, t); ketuk("Kembali")
+ketuk("Kelola config"); ketuk("Hapus"); n = len([x for x in pohon().iter("node") if x.get("text") == "Hapus"]); ketuk("Hapus", n - 1); time.sleep(3); t = layar(); ok("akun yang sedang tersambung tidak terhapus", "Nexaku-Budi-1" in t, t); ketuk("Kembali")
 ketuk("STOP"); ok("terputus", tunggu(lambda: "Belum tersambung" in layar(), 20), layar())
 ketuk("Menu"); foto("9-menu"); t = layar(); ok("menu pembaruan", re.search("Periksa pembaruan|Perbarui aplikasi", t) and "Versi " in t, t)
 if "Perbarui aplikasi" in t: # server sedang menawarkan versi uji untuk HP virtual
@@ -61,8 +61,32 @@ if "Perbarui aplikasi" in t: # server sedang menawarkan versi uji untuk HP virtu
     for b in ("CANCEL", "Cancel"):
         if b in layar().split("\n"): ketuk(b, wajib=False); time.sleep(2); break
     t = layar(); ok("kembali ke aplikasi, tinggal pasang", "Siap dipasang" in t, t); foto("15-siap"); ketuk("Tutup"); ketuk("Menu"); t = layar()
-ok("statistik bisa dimatikan", "Statistik anonim: nyala" in t, t); ketuk("Pengaturan"); time.sleep(3); foto("10-pengaturan"); sh("input keyevent BACK"); time.sleep(2)
+ok("statistik bisa dimatikan", "Statistik anonim: nyala" in t and "Bagikan ke hotspot" in t, t); ketuk("Pengaturan"); time.sleep(3); foto("10-pengaturan"); sh("input keyevent BACK"); time.sleep(2)
 adb("shell", f"am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'halo ini bukan config' -n {A}/com.v2ray.ang.ui.UrlSchemeActivity"); time.sleep(4); t = layar(); ok("teks sembarangan tidak merusak", "START" in t and "Nexaku-Budi-1" in t, t)
+# member di dalam aplikasi, dengan server tiruan
+def cari(teks, ke=0):
+    for _ in range(6):
+        if len([x for x in layar().split("\n") if x == teks]) > ke: return ketuk(teks, ke)
+        sh("input swipe 500 1400 500 800 500"); time.sleep(1.5)
+    ok("tombol " + teks, False, layar()); return False
+def ketik(label, isi): ketuk(label); sh(f"input text '{isi}'"); time.sleep(1)
+def tutupketik():
+    if "mInputShown=true" in sh("dumpsys input_method"): sh("input keyevent BACK"); time.sleep(1.5)
+ketuk("Masuk"); t = layar(); foto("20-masuk"); ok("layar masuk", all(x in t for x in ["Masuk member", "Masuk dengan Google", "Daftar member", "Lupa password"]), t)
+ketik("Email", "ani@contoh.id"); ketik("Password", "salah"); tutupketik(); ketuk("Masuk"); ok("password salah ditolak", tunggu(lambda: "Email atau password salah" in layar(), 15), layar())
+n = [x for x in pohon().iter("node") if "EditText" in x.get("class", "")]; a, b, c, d = map(int, re.findall(r"\d+", n[-1].get("bounds"))); sh(f"input tap {(a+c)//2} {(b+d)//2}"); time.sleep(1); sh("input keyevent MOVE_END; for i in 1 2 3 4 5 6; do input keyevent DEL; done; input text rahasia-ani-1"); tutupketik(); foto("21-isi"); ketuk("Masuk")
+ok("masuk member", tunggu(lambda: "Akun VPN saya" in layar() and "Rp25.000" in layar(), 25), layar()); time.sleep(4); t = layar(); foto("22-akun"); ok("akun dan sisa hari", "Nexaku-Ani-1" in t and "Sisa 4 hari" in t and "Sudah habis" in t and "Akun saya" in t, t)
+cari("Sambungkan"); ok("sambungkan dari akun member", tunggu(lambda: "Tersambung" in layar() and "STOP" in layar(), 40), layar()); t = layar(); foto("23-sambung"); ok("config member dipakai", "Nexaku-Ani-1" in t and "sisa 4 hari" in t, t)
+ketuk("Akun saya"); time.sleep(2); cari("Perpanjang"); ok("harga perpanjang", tunggu(lambda: "Rp6.300" in layar(), 20), layar()); foto("24-panjang"); cari("Bayar dari saldo"); ok("perpanjang", tunggu(lambda: "ditambah 30 hari" in layar(), 20), layar()); t = layar(); ok("sisa hari dan saldo berubah", "Sisa 34 hari" in t and "Rp18.700" in t, t)
+cari("Beli akun baru"); tunggu(lambda: "Mau berapa hari?" in layar(), 20); foto("25-beli"); cari("2 HP"); time.sleep(1); cari("Bayar dari saldo"); ok("PIN diminta", tunggu(lambda: "Masukkan PIN" in layar(), 15), layar()); ketik("PIN 6 angka", "123456"); foto("26-pin"); tutupketik(); ketuk("Lanjut"); ok("beli akun", tunggu(lambda: "sudah jadi" in layar(), 20), layar()); t = layar(); ok("harga 2 HP dipotong", "Rp9.880" in t, t)
+sh("input swipe 500 800 500 1500 300"); ketuk("Isi saldo"); tunggu(lambda: "Mau isi berapa?" in layar(), 15); foto("27-isi"); cari("Tampilkan QRIS"); ok("QRIS tampil", tunggu(lambda: "Rp20.537" in layar(), 15), layar()); foto("28-qris"); cari("Simpan gambar QRIS"); time.sleep(3); foto("29-simpan")
+if int(sh("getprop ro.build.version.sdk")) >= 29: ok("QRIS tersimpan di galeri", "QRIS-Nexaku-20537" in sh("ls /sdcard/Pictures/Nexaku"), layar())
+else: sh("input keyevent BACK"); time.sleep(2)
+ok("saldo masuk sendiri", tunggu(lambda: "Saldo masuk Rp20.537" in layar(), 60), layar())
+cari("Riwayat saldo"); ok("riwayat", tunggu(lambda: "Perpanjang VPN" in layar() and "-Rp6.300" in layar(), 15), layar()); foto("30-riwayat"); ketuk("Kembali"); cari("Bantuan"); time.sleep(1); foto("31-bantuan"); ketuk("Kembali")
+cari("Keluar"); time.sleep(1); t = layar(); ok("tanya sebelum keluar", "Keluar dari akun member?" in t, t); n = len([x for x in layar().split("\n") if x == "Keluar"]); ketuk("Keluar", n - 1); ok("keluar", tunggu(lambda: "Masuk member" in layar(), 25), layar())
+ketuk("VPN"); time.sleep(2); t = layar(); foto("32-keluar"); ok("config member ikut hilang, tempelan tetap", "Nexaku-Ani" not in t and "Nexaku-Budi-1" in t and "Belum tersambung" in t, t)
+ketuk("Masuk"); ketuk("Masuk dengan Google"); time.sleep(6); foto("33-google"); adb("shell", f"am start -W -a android.intent.action.VIEW -d 'nexaku://masuk?tiket={'ab'*24}' -n {A}/com.v2ray.ang.ui.UrlSchemeActivity"); ok("masuk lewat Google", tunggu(lambda: "Akun VPN saya" in layar(), 25), layar()); ketuk("VPN"); time.sleep(2)
 if int(sh("getprop ro.build.version.sdk")) >= 29: sh("cmd uimode night yes"); time.sleep(3); sh(buka); time.sleep(3); foto("11-gelap"); sh("cmd uimode night no")
 sh("wm size 720x1280; wm density 360; settings put system font_scale 1.3"); time.sleep(3); sh(buka); time.sleep(4); foto("12-kecil")
 f = sp.run(["adb", "logcat", "-d", "-s", "AndroidRuntime:E"], capture_output=True, text=True).stdout; ok("tidak pernah mogok", "FATAL" not in f, f[-3000:])

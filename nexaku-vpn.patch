@@ -89,7 +89,7 @@ index 481bb43..c22a575 100644
 +-keepclassmembers enum * { *; }
 +-dontwarn **
 diff --git a/V2rayNG/app/src/main/AndroidManifest.xml b/V2rayNG/app/src/main/AndroidManifest.xml
-index 7d815ed..7fa1a1f 100644
+index 7d815ed..e12bd53 100644
 --- a/V2rayNG/app/src/main/AndroidManifest.xml
 +++ b/V2rayNG/app/src/main/AndroidManifest.xml
 @@ -31,6 +31,7 @@
@@ -100,7 +100,7 @@ index 7d815ed..7fa1a1f 100644
      <uses-permission android:name="android.permission.CAMERA" />
      <uses-permission android:name="android.permission.FOREGROUND_SERVICE"
          tools:ignore="ForegroundServicesPolicy" />
-@@ -248,10 +249,19 @@
+@@ -248,9 +249,19 @@
                  <category android:name="android.intent.category.BROWSABLE" />
                  <category android:name="android.intent.category.DEFAULT" />
  
@@ -108,7 +108,8 @@ index 7d815ed..7fa1a1f 100644
                  <data android:scheme="v2rayng" />
                  <data android:host="install-config" />
                  <data android:host="install-sub" />
-             </intent-filter>
++                <data android:host="masuk" />
++            </intent-filter>
 +            <intent-filter android:autoVerify="true">
 +                <action android:name="android.intent.action.VIEW" />
 +                <category android:name="android.intent.category.BROWSABLE" />
@@ -116,10 +117,9 @@ index 7d815ed..7fa1a1f 100644
 +                <data android:scheme="https" />
 +                <data android:host="nexaku.com" />
 +                <data android:path="/app" />
-+            </intent-filter>
+             </intent-filter>
          </activity>
          <activity
-             android:name=".ui.mobile.CheckUpdateActivity"
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreOutboundBuilder.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreOutboundBuilder.kt
 index 6067ac4..d6c075f 100644
 --- a/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreOutboundBuilder.kt
@@ -193,12 +193,921 @@ index d3c9e2a..8abc47c 100644
                  directUplink / sinceLastQueryInSeconds,
                  directDownlink / sinceLastQueryInSeconds
              )
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Member.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Member.kt
+new file mode 100644
+index 0000000..d1841ab
+--- /dev/null
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Member.kt
+@@ -0,0 +1,344 @@
++package com.v2ray.ang.nexaku
++
++import android.content.Context
++import android.os.Build
++import com.v2ray.ang.BuildConfig
++import com.v2ray.ang.handler.AngConfigManager
++import com.v2ray.ang.handler.MmkvManager
++import com.v2ray.ang.handler.SettingsManager
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.NonCancellable
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
++import kotlinx.coroutines.withContext
++import okhttp3.Credentials
++import okhttp3.MediaType
++import okhttp3.MediaType.Companion.toMediaType
++import okhttp3.OkHttpClient
++import okhttp3.Request
++import okhttp3.RequestBody
++import okio.BufferedSink
++import org.json.JSONArray
++import org.json.JSONException
++import org.json.JSONObject
++import java.io.File
++import java.io.IOException
++import java.net.ConnectException
++import java.net.InetSocketAddress
++import java.net.NoRouteToHostException
++import java.net.Proxy
++import java.net.SocketTimeoutException
++import java.net.UnknownHostException
++import java.security.MessageDigest
++import java.security.SecureRandom
++import java.text.SimpleDateFormat
++import java.util.Locale
++import java.util.TimeZone
++import java.util.concurrent.TimeUnit
++import javax.net.ssl.SSLHandshakeException
++
++/** Kegagalan yang pesannya boleh dibaca pelanggan. status 0 berarti server tidak terjangkau. */
++class Gagal(val status: Int, val pesan: String, val butuhPin: Boolean = false) : Exception(pesan)
++
++data class AkunMember(val id: String, val nama: String, val status: String, val habis: Long, val hp: Int, val bisaPanjang: Boolean) {
++    val hari: Int get() = if (status == "expired") 0 else ((habis - System.currentTimeMillis() + 86_399_999L) / 86_400_000L).toInt().coerceAtLeast(0)
++    val aktif: Boolean get() = status == "active" && habis > System.currentTimeMillis()
++}
++data class Catatan(val jenis: String, val kapan: Long, val jumlah: Long)
++data class ServerVpn(val id: String, val nama: String)
++data class Harga(val perHari: Long, val min: Int, val max: Int, val pilihan: List<Int>, val diskon: List<Pair<Int, Int>>, val server: List<ServerVpn>) {
++    fun total(hari: Int, hp: Int): Long = (perHari * hari * hp * (100 - (diskon.firstOrNull { it.first == hp }?.second ?: 0)) + 50) / 100
++}
++data class Tagihan(val id: String, val jumlah: Long, val habis: Long, val bolehLapor: Long, val gambar: ByteArray?)
++data class IsiSaldo(val min: Long, val tagihan: Tagihan?)
++data class KeadaanMember(val masuk: Boolean = false, val nama: String = "", val saldo: Long = 0, val akun: List<AkunMember> = emptyList())
++
++/**
++ * Sesi member di dalam aplikasi. Semua lewat API yang sama dengan portal nexaku.com.
++ * Kunci sesi disimpan di folder pribadi aplikasi yang tidak ikut cadangan Android; password tidak pernah disimpan.
++ */
++object Member {
++    private const val RESMI = "https://nexaku.com"
++    private val JSON: MediaType = "application/json; charset=utf-8".toMediaType()
++
++    private val _keadaan = MutableStateFlow(KeadaanMember())
++    val keadaan: StateFlow<KeadaanMember> = _keadaan
++    /** Tiket dari browser setelah masuk dengan Google. */
++    val tiket = MutableStateFlow<String?>(null)
++
++    private var berkas: File? = null
++    private var data = JSONObject()
++    private val antre = Mutex()
++
++    /** Benar selama config dari akun member sedang dimasukkan, supaya layar utama tidak mengira itu tempelan pelanggan. */
++    @Volatile var mengimpor = false
++        private set
++
++    // Hanya di HP virtual untuk uji: server tiruan di komputer yang menjalankan emulator.
++    private val dasar: String by lazy {
++        val uji = if (Build.SUPPORTED_ABIS.firstOrNull() == "x86_64") try {
++            Runtime.getRuntime().exec(arrayOf("getprop", "debug.nexaku.api")).inputStream.bufferedReader().use { it.readLine() }
++        } catch (_: IOException) { null } else null
++        uji?.takeIf { it.startsWith("http://10.0.2.2:") } ?: RESMI
++    }
++
++    @Synchronized
++    fun mulai(context: Context) {
++        if (berkas != null) return
++        val f = File(context.applicationContext.noBackupFilesDir, "member.json")
++        berkas = f
++        data = try { JSONObject(f.readText()) } catch (_: Exception) { JSONObject() }
++        terbitkan()
++    }
++
++    @Synchronized
++    private fun simpan(ubah: JSONObject.() -> Unit) {
++        data.ubah()
++        berkas?.let { f ->
++            try {
++                val t = File(f.path + ".tmp")
++                t.writeText(data.toString())
++                if (!t.renameTo(f)) f.writeText(data.toString())
++            } catch (_: IOException) { }
++        }
++        terbitkan()
++    }
++
++    private fun terbitkan() {
++        _keadaan.value = if (data.optString("token").isEmpty()) KeadaanMember()
++        else KeadaanMember(true, data.optString("nama"), data.optLong("saldo"), (data.optJSONArray("akun") ?: JSONArray()).daftar().map(::akunDari))
++    }
++
++    private fun JSONArray.daftar(): List<JSONObject> = (0 until length()).mapNotNull { optJSONObject(it) }
++
++    private fun waktu(s: String): Long = try {
++        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.parse(s.take(19))?.time ?: 0L
++    } catch (_: java.text.ParseException) { 0L }
++
++    private fun akunDari(o: JSONObject) = AkunMember(
++        o.optString("id"), o.optString("username"), o.optString("status"), waktu(o.optString("expires_at")), o.optInt("device_limit", 1), o.optBoolean("renewable"),
++    )
++
++    // ---- jaringan
++
++    /** Isi permintaan yang tidak pernah dikirim ulang diam-diam, supaya pembelian tidak terulang. */
++    private class SekaliKirim(teks: String) : RequestBody() {
++        private val isi = teks.toByteArray()
++        override fun contentType() = JSON
++        override fun contentLength() = isi.size.toLong()
++        override fun isOneShot() = true
++        override fun writeTo(sink: BufferedSink) { sink.write(isi) }
++    }
++
++    private val langsung by lazy {
++        OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).followRedirects(false).build()
++    }
++
++    private fun belumTerkirim(e: IOException) = e is ConnectException || e is UnknownHostException || e is NoRouteToHostException ||
++        e is SSLHandshakeException || (e is SocketTimeoutException && e.message.orEmpty().contains("connect", true))
++
++    private fun panggil(metode: String, jalur: String, isi: JSONObject? = null, pin: String? = null, sesi: Boolean = true): String {
++        val token = if (sesi) data.optString("token") else ""
++        if (sesi && token.isEmpty()) throw Gagal(401, "Masuk dulu.")
++        fun permintaan() = Request.Builder().url(dasar + jalur)
++            .header("User-Agent", "NexakuVPN/${BuildConfig.VERSION_NAME}")
++            .method(metode, if (metode == "GET") null else SekaliKirim((isi ?: JSONObject()).toString()))
++            .apply {
++                if (token.isNotEmpty()) header("Authorization", "Bearer $token")
++                if (pin != null) header("X-Pin", pin)
++            }
++        try {
++            val jawab = try {
++                langsung.newCall(permintaan().build()).execute()
++            } catch (e: IOException) {
++                if (!belumTerkirim(e)) throw e
++                // Kuota HP kadang hanya jalan lewat VPN: coba sekali lagi melalui sambungan VPN yang sedang aktif.
++                val sandi = Credentials.basic(SettingsManager.getSocksUsername().orEmpty(), SettingsManager.getSocksPassword().orEmpty())
++                langsung.newBuilder().proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", SettingsManager.getHttpPort())))
++                    .proxyAuthenticator { _, r ->
++                        if (r.request.header("Proxy-Authorization") != null) null
++                        else r.request.newBuilder().header("Proxy-Authorization", sandi).build()
++                    }.build().newCall(permintaan().build()).execute()
++            }
++            jawab.use { r ->
++                val teks = r.body?.string().orEmpty()
++                if (r.isSuccessful) return teks
++                val sebab = try { JSONObject(teks).optString("detail") } catch (_: JSONException) { "" }
++                if (r.code == 401 && sesi && token == data.optString("token")) {
++                    simpan { remove("token") }
++                    throw Gagal(401, "Sesi berakhir. Masuk lagi.")
++                }
++                throw Gagal(r.code, sebab.ifBlank { "Server sedang sibuk. Coba lagi sebentar." }, r.code == 428)
++            }
++        } catch (_: IOException) {
++            throw Gagal(0, "Tidak bisa menghubungi Nexaku. Periksa internet, lalu coba lagi.")
++        }
++    }
++
++    private suspend fun minta(metode: String, jalur: String, isi: JSONObject? = null, pin: String? = null, sesi: Boolean = true): String =
++        withContext(Dispatchers.IO) { panggil(metode, jalur, isi, pin, sesi) }
++
++    private fun isi(vararg p: Pair<String, Any?>) = JSONObject().apply { p.forEach { (k, v) -> put(k, v) } }
++
++    private suspend fun <T> baca(blok: suspend () -> T): T = try { blok() } catch (_: JSONException) { throw Gagal(502, "Jawaban server tidak terbaca. Coba lagi.") }
++
++    // ---- masuk
++
++    /** Mengembalikan null bila sudah masuk, atau tiket bila akun memakai verifikasi 2 langkah. */
++    suspend fun masuk(email: String, sandi: String): String? = terima(minta("POST", "/v1/member/auth/token", isi("username" to email.trim(), "password" to sandi), sesi = false))
++    suspend fun kodeDuaLangkah(tiket: String, kode: String) { terima(minta("POST", "/v1/member/auth/code", isi("ticket" to tiket, "code" to kode.trim(), "keep" to true), sesi = false)) }
++
++    private suspend fun terima(teks: String): String? = baca {
++        val d = JSONObject(teks)
++        if (d.optBoolean("code_required")) d.getString("ticket")
++        else { pakaiSesi(d.getString("access_token")); null }
++    }
++
++    private fun pakaiSesi(token: String) = simpan { listOf("nama", "saldo", "akun").forEach { remove(it) }; put("token", token) }
++
++    /** Benar bila kode sudah dikirim ke email, salah bila akun langsung jadi dan sudah masuk. */
++    suspend fun daftar(nama: String, email: String, sandi: String): Boolean = baca {
++        val d = JSONObject(minta("POST", "/v1/member/register", isi("display_name" to nama.trim(), "email" to email.trim(), "password" to sandi), sesi = false))
++        if (d.has("access_token")) pakaiSesi(d.getString("access_token"))
++        d.optBoolean("pending")
++    }
++    suspend fun kodeDaftar(email: String, kode: String) { minta("POST", "/v1/member/register/verify", isi("email" to email.trim(), "code" to kode.trim()), sesi = false) }
++    suspend fun lupa(email: String) { minta("POST", "/v1/member/password/forgot", isi("email" to email.trim()), sesi = false) }
++    suspend fun sandiBaru(email: String, kode: String, sandi: String) { minta("POST", "/v1/member/password/reset", isi("email" to email.trim(), "code" to kode.trim(), "new_password" to sandi), sesi = false) }
++
++    /** Alamat masuk Google. Kunci acaknya tinggal di HP ini, jadi tiket yang dicuri aplikasi lain tidak berguna. */
++    fun alamatGoogle(): String {
++        val kunci = ByteArray(32).also { SecureRandom().nextBytes(it) }.hex()
++        simpan { put("google", kunci) }
++        return "$dasar/v1/member/auth/google/start?app=" + MessageDigest.getInstance("SHA-256").digest(kunci.toByteArray()).hex()
++    }
++    suspend fun selesaiGoogle(tiket: String): String? {
++        val kunci = data.optString("google")
++        if (kunci.isEmpty()) throw Gagal(401, "Login Google belum selesai. Tekan tombolnya sekali lagi.")
++        val t = terima(minta("POST", "/v1/member/auth/google/finish", isi("tiket" to tiket, "kunci" to kunci), sesi = false))
++        simpan { remove("google") }
++        return t
++    }
++    private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
++
++    // ---- data
++
++    suspend fun muat() = baca {
++        val akun = JSONArray(minta("GET", "/v1/member/accounts"))
++        val saldo = JSONObject(minta("GET", "/v1/member/wallet")).getLong("balance_idr")
++        val nama = if (data.optString("nama").isEmpty()) JSONObject(minta("GET", "/v1/member/me")).optString("display_name") else data.optString("nama")
++        if (_keadaan.value.masuk) simpan { put("akun", akun); put("saldo", saldo); put("nama", nama) }
++    }
++
++    suspend fun saldo(): Long = baca {
++        val s = JSONObject(minta("GET", "/v1/member/wallet")).getLong("balance_idr")
++        if (_keadaan.value.masuk) simpan { put("saldo", s) }
++        s
++    }
++
++    suspend fun riwayat(): List<Catatan> = baca {
++        JSONArray(minta("GET", "/v1/member/wallet/ledger")).daftar().map { Catatan(it.optString("kind"), waktu(it.optString("created_at")), it.optLong("amount_idr")) }
++    }
++
++    suspend fun harga(): Harga = baca {
++        val d = JSONObject(minta("GET", "/v1/member/catalog"))
++        val h = d.getJSONObject("daily")
++        val pilihan = h.getJSONArray("presets")
++        Harga(
++            h.getLong("price_per_day"), h.getInt("min_days"), h.getInt("max_days"), (0 until pilihan.length()).map { pilihan.getInt(it) },
++            h.getJSONArray("devices").daftar().map { it.getInt("count") to it.optInt("discount") },
++            d.getJSONArray("servers").daftar().filter { it.optBoolean("online") && it.optInt("left", 1) != 0 }.map { ServerVpn(it.getString("id"), it.getString("name")) },
++        )
++    }
++
++    suspend fun beli(nama: String, hari: Int, hp: Int, server: String, harga: Long, pin: String?) {
++        minta("POST", "/v1/member/accounts/purchase", isi("username" to nama, "duration_days" to hari, "device_limit" to hp, "server_id" to server, "inbound_id" to "vless", "expected_price_idr" to harga), pin)
++    }
++    suspend fun perpanjang(id: String, hari: Int, pin: String?) { minta("POST", "/v1/member/accounts/$id/renew", isi("duration_days" to hari), pin) }
++
++    // ---- isi saldo
++
++    private fun tagihanDari(q: JSONObject): Tagihan {
++        val qr = q.optString("qr").substringAfter("base64,", "")
++        return Tagihan(
++            q.getString("id"), q.getLong("amount_idr"), waktu(q.getString("expires_at")), System.currentTimeMillis() + q.optLong("auto_seconds") * 1000,
++            if (qr.isEmpty()) null else try { android.util.Base64.decode(qr, android.util.Base64.DEFAULT) } catch (_: IllegalArgumentException) { null },
++        )
++    }
++    suspend fun isiSaldo(): IsiSaldo = baca {
++        val d = JSONObject(minta("GET", "/v1/member/deposits/quote"))
++        IsiSaldo(d.getLong("min_idr"), d.optJSONObject("quote")?.let(::tagihanDari))
++    }
++    suspend fun buatTagihan(jumlah: Long): Tagihan = baca { tagihanDari(JSONObject(minta("POST", "/v1/member/deposits/quote", isi("amount_idr" to jumlah)))) }
++    suspend fun batalTagihan() { minta("POST", "/v1/member/deposits/quote/cancel") }
++    suspend fun laporBayar(id: String) { minta("POST", "/v1/member/deposits", isi("quote_id" to id)) }
++
++    // ---- config dari akun member
++
++    private fun peta(): JSONObject = data.optJSONObject("peta") ?: JSONObject()
++    private fun guidDari(id: String): String? = peta().optJSONObject(id)?.optString("guid")?.takeIf { it.isNotEmpty() }
++    /** Config di HP yang berasal dari akun member: guid ke akunnya. */
++    @Synchronized
++    fun milik(): Map<String, AkunMember?> = peta().keys().asSequence().toList().mapNotNull { id -> guidDari(id)?.let { g -> g to _keadaan.value.akun.firstOrNull { it.id == id } } }.toMap()
++
++    private fun pasang(id: String): String {
++        val uri = JSONObject(panggil("GET", "/v1/member/accounts/$id/client-config")).getString("uri")
++        val lama = guidDari(id)
++        val adaLama = lama != null && MmkvManager.decodeServerConfig(lama) != null
++        if (adaLama && peta().optJSONObject(id)?.optString("uri") == uri) return lama!!
++        mengimpor = true
++        try {
++            val sebelum = MmkvManager.decodeAllServerList().toSet()
++            AngConfigManager.importBatchConfig(uri, "", false)
++            val nama = _keadaan.value.akun.firstOrNull { it.id == id }?.nama
++            val baru = MmkvManager.decodeAllServerList().filter { it !in sebelum }
++            val guid = baru.firstOrNull { MmkvManager.decodeServerConfig(it)?.remarks == nama } ?: baru.firstOrNull() ?: throw Gagal(500, "Config akun ini tidak terbaca.")
++            simpan { put("peta", peta().put(id, isi("guid" to guid, "uri" to uri))) }
++            if (adaLama) {
++                if (MmkvManager.getSelectServer() == lama) MmkvManager.setSelectServer(guid)
++                MmkvManager.removeServer(lama!!)
++            }
++            return guid
++        } finally {
++            mengimpor = false
++        }
++    }
++
++    /** Config terbaru untuk akun ini. Bila server tidak terjangkau, config yang sudah ada di HP dipakai. */
++    suspend fun siapkan(id: String): String = antre.withLock {
++        withContext(Dispatchers.IO + NonCancellable) {
++            baca {
++                try { pasang(id) } catch (e: Gagal) {
++                    val g = guidDari(id)
++                    if (e.status == 0 && g != null && MmkvManager.decodeServerConfig(g) != null) g else throw e
++                }
++            }
++        }
++    }
++
++    /** Memasukkan akun aktif yang belum pernah dimasukkan. Yang sudah dihapus pelanggan dari HP tidak dimasukkan lagi. */
++    suspend fun sinkron() = antre.withLock {
++        withContext(Dispatchers.IO + NonCancellable) {
++            val akun = _keadaan.value.akun
++            for (id in peta().keys().asSequence().toList()) if (akun.none { it.id == id }) {
++                val g = guidDari(id)
++                if (g != null && g == MmkvManager.getSelectServer()) continue // masih dipakai
++                if (g != null) MmkvManager.removeServer(g)
++                simpan { peta().remove(id) }
++            }
++            for (a in akun.filter { it.aktif && guidDari(it.id) == null }.take(20)) baca { pasang(a.id) }
++        }
++    }
++
++    suspend fun keluar() {
++        try { minta("POST", "/v1/auth/logout") } catch (_: Gagal) { }
++        antre.withLock {
++            withContext(Dispatchers.IO + NonCancellable) {
++                for (id in peta().keys().asSequence().toList()) guidDari(id)?.let { MmkvManager.removeServer(it) }
++                simpan { keys().asSequence().toList().forEach { remove(it) } }
++            }
++        }
++    }
++}
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt
+new file mode 100644
+index 0000000..2f86413
+--- /dev/null
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt
+@@ -0,0 +1,553 @@
++package com.v2ray.ang.nexaku
++
++import android.content.ContentValues
++import android.content.Context
++import android.content.Intent
++import android.graphics.BitmapFactory
++import android.os.Build
++import android.provider.MediaStore
++import android.widget.Toast
++import androidx.activity.compose.BackHandler
++import androidx.compose.foundation.Image
++import androidx.compose.foundation.background
++import androidx.compose.foundation.border
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.widthIn
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.foundation.text.KeyboardOptions
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.AlertDialog
++import androidx.compose.material3.OutlinedTextField
++import androidx.compose.material3.OutlinedTextFieldDefaults
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableLongStateOf
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.runtime.saveable.rememberSaveable
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Brush
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.asImageBitmap
++import androidx.compose.ui.layout.ContentScale
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.platform.LocalFocusManager
++import androidx.compose.ui.semantics.Role
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.input.KeyboardType
++import androidx.compose.ui.text.input.PasswordVisualTransformation
++import androidx.compose.ui.text.input.VisualTransformation
++import androidx.compose.ui.text.style.TextAlign
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.core.content.FileProvider
++import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.compose.LocalLifecycleOwner
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import androidx.lifecycle.repeatOnLifecycle
++import com.v2ray.ang.BuildConfig
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++import java.io.File
++import java.io.IOException
++import java.text.SimpleDateFormat
++import java.util.Date
++import java.util.Locale
++
++internal fun rupiah(n: Long): String = (if (n < 0) "-Rp" else "Rp") + String.format(Locale.GERMANY, "%,d", kotlin.math.abs(n))
++private val Hijau = Color(0xFF0B6B53)
++private val HijauMalam = Color(0xFF8FE3C6)
++private fun hijau(w: Warna) = if (w === Malam) HijauMalam else Hijau
++
++/** Satu pekerjaan jaringan dalam satu waktu; tombol tidak bisa ditekan dua kali. */
++private class Kerja(private val jalan: (suspend () -> Unit) -> Unit) {
++    var sibuk by mutableStateOf(false)
++    var galat by mutableStateOf<String?>(null)
++    var pin by mutableStateOf<((String) -> Unit)?>(null)
++    var galatPin by mutableStateOf("")
++
++    fun mulai(blok: suspend () -> Unit) {
++        if (sibuk) return
++        sibuk = true
++        galat = null
++        jalan {
++            try { blok() } catch (e: Gagal) { galat = e.pesan } finally { sibuk = false }
++        }
++    }
++
++    /** Untuk pembelian: bila member memakai PIN, PIN diminta lalu dicoba lagi. */
++    fun bayar(pinnya: String? = null, blok: suspend (String?) -> Unit) = mulai {
++        try { blok(pinnya) } catch (e: Gagal) {
++            if (!e.butuhPin) throw e
++            galatPin = e.pesan
++            pin = { bayar(it, blok) }
++        }
++    }
++}
++
++/** Tab member: masuk, akun VPN, beli, perpanjang, dan isi saldo. */
++@Composable
++internal fun MemberLayar(w: Warna, dipilih: String?, jalan: Boolean, onSambung: (String) -> Unit, onSegarkan: () -> Unit, onKeluar: suspend () -> Unit, onKeVpn: () -> Unit) {
++    val m by Member.keadaan.collectAsStateWithLifecycle()
++    val scope = rememberCoroutineScope()
++    val kerja = remember { Kerja { blok -> scope.launch { blok() } } }
++    var layar by rememberSaveable { mutableStateOf("") }
++    var pilihan by rememberSaveable { mutableStateOf("") } // id akun yang diperpanjang
++    var pesan by remember { mutableStateOf<String?>(null) }
++    var tanyaKeluar by remember { mutableStateOf(false) }
++    val lifecycleOwner = LocalLifecycleOwner.current
++    val umum = setOf("daftar", "kodeDaftar", "lupa", "sandiBaru", "dua")
++    val kini = if (m.masuk) layar.takeIf { it.isNotEmpty() && it !in umum } ?: "akun" else layar.takeIf { it in umum } ?: "masuk"
++
++    fun ke(l: String) { kerja.galat = null; pesan = null; layar = l }
++    BackHandler { if (kerja.sibuk) return@BackHandler; if (kini == "akun" || kini == "masuk") onKeVpn() else ke("") }
++
++    // Setelah masuk dan setiap layar dibuka lagi: akun dan saldo disegarkan, config barunya dimasukkan.
++    LaunchedEffect(lifecycleOwner, m.masuk) {
++        if (!m.masuk) return@LaunchedEffect
++        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
++            while (true) {
++                try { Member.muat(); Member.sinkron(); onSegarkan() } catch (e: Gagal) { if (m.akun.isEmpty() || e.status == 401) kerja.galat = e.pesan }
++                delay(60_000)
++            }
++        }
++    }
++
++    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
++        if (kini != "akun" && kini != "masuk") Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
++            TextButton(onClick = { if (!kerja.sibuk) ke("") }) { Text("Kembali", color = w.aksen, fontSize = 16.sp) }
++            Text(
++                when (kini) {
++                    "beli" -> "Beli akun baru"; "panjang" -> "Perpanjang"; "isi" -> "Isi saldo"; "riwayat" -> "Riwayat saldo"; "bantuan" -> "Bantuan"
++                    "daftar", "kodeDaftar" -> "Daftar member"; "dua" -> "Verifikasi 2 langkah"; else -> "Lupa password"
++                }, color = w.teks, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(end = 16.dp), textAlign = TextAlign.Center,
++            )
++        }
++        Column(
++            Modifier.weight(1f).widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 24.dp),
++            verticalArrangement = Arrangement.spacedBy(12.dp),
++        ) {
++            pesan?.let { Kabar(w, it, false) }
++            kerja.galat?.let { Kabar(w, it, true) }
++            when (kini) {
++                "akun" -> AkunSaya(w, m, kerja, dipilih, jalan, onSambung, { ke(it) }, { pilihan = it; ke("panjang") }, { tanyaKeluar = true })
++                "beli" -> Beli(w, m, null, kerja, { ke("isi") }) { ke(""); pesan = it }
++                "panjang" -> m.akun.firstOrNull { it.id == pilihan }?.let { a -> Beli(w, m, a, kerja, { ke("isi") }) { ke(""); pesan = it } }
++                "isi" -> Isi(w, m, kerja) { ke(""); pesan = it }
++                "riwayat" -> Riwayat(w, kerja)
++                "bantuan" -> Bantuan(w)
++                else -> Masuk(w, kini, kerja, { ke(it) }) { ke(""); pesan = it }
++            }
++        }
++    }
++
++    kerja.pin?.let { kirim ->
++        var angka by remember { mutableStateOf("") }
++        AlertDialog(
++            onDismissRequest = { kerja.pin = null }, containerColor = w.kotak, titleContentColor = w.teks, textContentColor = w.redup,
++            title = { Text("Masukkan PIN") },
++            text = {
++                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
++                    Text(kerja.galatPin)
++                    Kotak(w, "PIN 6 angka", angka, KeyboardType.NumberPassword, true) { angka = it.filter(Char::isDigit).take(6) }
++                }
++            },
++            confirmButton = { TextButton(enabled = angka.length == 6, onClick = { kerja.pin = null; kirim(angka) }) { Text("Lanjut", color = w.aksen) } },
++            dismissButton = { TextButton(onClick = { kerja.pin = null }) { Text("Batal", color = w.aksen) } },
++        )
++    }
++    if (tanyaKeluar) AlertDialog(
++        onDismissRequest = { tanyaKeluar = false }, containerColor = w.kotak, titleContentColor = w.teks, textContentColor = w.redup,
++        title = { Text("Keluar dari akun member?") },
++        text = { Text("Akun VPN dari member ini ikut dihapus dari HP. Akunmu di Nexaku tetap ada, dan muncul lagi saat kamu masuk.") },
++        confirmButton = { TextButton(onClick = { tanyaKeluar = false; kerja.mulai { onKeluar(); ke("") } }) { Text("Keluar", color = w.bahaya) } },
++        dismissButton = { TextButton(onClick = { tanyaKeluar = false }) { Text("Batal", color = w.aksen) } },
++    )
++}
++
++@Composable
++private fun Kabar(w: Warna, teks: String, buruk: Boolean) = Text(
++    teks, color = if (buruk) w.bahaya else hijau(w), fontSize = 15.sp, fontWeight = FontWeight.Medium,
++    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(w.kotak).padding(horizontal = 18.dp, vertical = 13.dp),
++)
++
++@Composable
++internal fun Kotak(w: Warna, label: String, isi: String, jenis: KeyboardType = KeyboardType.Text, rahasia: Boolean = false, onUbah: (String) -> Unit) = OutlinedTextField(
++    value = isi, onValueChange = onUbah, label = { Text(label) }, singleLine = true, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth(),
++    visualTransformation = if (rahasia) PasswordVisualTransformation() else VisualTransformation.None,
++    keyboardOptions = KeyboardOptions(keyboardType = jenis, autoCorrectEnabled = false),
++    colors = OutlinedTextFieldDefaults.colors(
++        focusedTextColor = w.teks, unfocusedTextColor = w.teks, focusedBorderColor = w.aksen, unfocusedBorderColor = w.redup,
++        focusedLabelColor = w.aksen, unfocusedLabelColor = w.redup, cursorColor = w.aksen,
++    ),
++)
++
++@Composable
++private fun Masuk(w: Warna, langkah: String, kerja: Kerja, ke: (String) -> Unit, selesai: (String) -> Unit) {
++    val context = LocalContext.current
++    val fokus = LocalFocusManager.current
++    var nama by rememberSaveable { mutableStateOf("") }
++    var email by rememberSaveable { mutableStateOf("") }
++    var sandi by remember { mutableStateOf("") }
++    var kode by remember { mutableStateOf("") }
++    var tiketDua by rememberSaveable { mutableStateOf("") }
++    val tiketGoogle by Member.tiket.collectAsStateWithLifecycle()
++    val siap = "Berhasil masuk. Akun VPN kamu sudah siap dipakai."
++
++    fun lanjut(tiket: String?) { sandi = ""; kode = ""; if (tiket == null) selesai(siap) else { tiketDua = tiket; ke("dua") } }
++    fun kerjakan(blok: suspend () -> Unit) { fokus.clearFocus(); kerja.mulai(blok) }
++
++    LaunchedEffect(tiketGoogle) {
++        val t = tiketGoogle ?: return@LaunchedEffect
++        Member.tiket.value = null
++        kerja.mulai { lanjut(Member.selesaiGoogle(t)) }
++    }
++
++    if (langkah == "masuk") Column(Modifier.padding(start = 4.dp, top = 6.dp)) {
++        Text("Masuk member", color = w.teks, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
++        Text("Pakai email dan password yang sama dengan nexaku.com.", color = w.redup, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
++    }
++    Kartu(w) {
++        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
++            when (langkah) {
++                "masuk" -> {
++                    Kotak(w, "Email", email, KeyboardType.Email) { email = it }
++                    Kotak(w, "Password", sandi, KeyboardType.Password, true) { sandi = it }
++                    Utama(if (kerja.sibuk) "Sebentar..." else "Masuk") {
++                        if (email.isBlank() || sandi.isEmpty()) kerja.galat = "Isi email dan password dulu." else kerjakan { lanjut(Member.masuk(email, sandi)) }
++                    }
++                    Kedua(w, "Masuk dengan Google", Modifier.fillMaxWidth()) { if (!kerja.sibuk) buka(context, Member.alamatGoogle()) }
++                }
++                "dua" -> {
++                    Text("Buka aplikasi autentikator, lalu isi kodenya. Kode cadangan juga bisa dipakai.", color = w.redup, fontSize = 15.sp)
++                    Kotak(w, "Kode", kode) { kode = it.take(16) }
++                    Utama(if (kerja.sibuk) "Sebentar..." else "Masuk") { if (kode.isNotBlank()) kerjakan { Member.kodeDuaLangkah(tiketDua, kode); lanjut(null) } }
++                }
++                "daftar" -> {
++                    Kotak(w, "Nama", nama) { nama = it }
++                    Kotak(w, "Email", email, KeyboardType.Email) { email = it }
++                    Kotak(w, "Password, minimal 10 huruf atau angka", sandi, KeyboardType.Password, true) { sandi = it }
++                    Utama(if (kerja.sibuk) "Sebentar..." else "Daftar") {
++                        when {
++                            nama.isBlank() || email.isBlank() -> kerja.galat = "Isi nama dan email dulu."
++                            sandi.length < 10 -> kerja.galat = "Password minimal 10 karakter."
++                            else -> kerjakan { if (Member.daftar(nama, email, sandi)) ke("kodeDaftar") else lanjut(null) }
++                        }
++                    }
++                }
++                "kodeDaftar" -> {
++                    Text("Kode 6 angka sudah dikirim ke $email. Cek juga folder Spam.", color = w.redup, fontSize = 15.sp)
++                    Kotak(w, "Kode", kode, KeyboardType.Number) { kode = it.filter(Char::isDigit).take(6) }
++                    Utama(if (kerja.sibuk) "Sebentar..." else "Aktifkan akun") {
++                        if (kode.length == 6) kerjakan {
++                            Member.kodeDaftar(email, kode)
++                            if (sandi.isEmpty()) ke("") else lanjut(Member.masuk(email, sandi))
++                        }
++                    }
++                }
++                "lupa" -> {
++                    Text("Kami kirim kode ke email kamu untuk membuat password baru.", color = w.redup, fontSize = 15.sp)
++                    Kotak(w, "Email", email, KeyboardType.Email) { email = it }
++                    Utama(if (kerja.sibuk) "Sebentar..." else "Kirim kode") { if (email.isNotBlank()) kerjakan { Member.lupa(email); sandi = ""; ke("sandiBaru") } }
++                }
++                "sandiBaru" -> {
++                    Text("Kalau $email terdaftar, kodenya sudah dikirim. Cek juga folder Spam.", color = w.redup, fontSize = 15.sp)
++                    Kotak(w, "Kode", kode, KeyboardType.Number) { kode = it.filter(Char::isDigit).take(6) }
++                    Kotak(w, "Password baru, minimal 10 karakter", sandi, KeyboardType.Password, true) { sandi = it }
++                    Utama(if (kerja.sibuk) "Sebentar..." else "Simpan password") {
++                        if (kode.length != 6 || sandi.length < 10) kerja.galat = "Isi kode 6 angka dan password minimal 10 karakter."
++                        else kerjakan { Member.sandiBaru(email, kode, sandi); lanjut(Member.masuk(email, sandi)) }
++                    }
++                }
++            }
++        }
++    }
++    if (langkah == "masuk") {
++        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
++            TextButton(onClick = { ke("daftar") }) { Text("Daftar member", color = w.aksen, fontSize = 15.sp) }
++            TextButton(onClick = { ke("lupa") }) { Text("Lupa password", color = w.aksen, fontSize = 15.sp) }
++        }
++        Text("Tidak wajib masuk. VPN tetap bisa dipakai dengan menempel config.", color = w.redup, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
++    }
++}
++
++@Composable
++private fun AkunSaya(w: Warna, m: KeadaanMember, kerja: Kerja, dipilih: String?, jalan: Boolean, onSambung: (String) -> Unit, ke: (String) -> Unit, onPanjang: (String) -> Unit, onKeluar: () -> Unit) {
++    var menyambung by remember { mutableStateOf("") }
++    if (m.nama.isNotEmpty()) Text("Halo, ${m.nama}", color = w.teks, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
++    Row(
++        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(Biru)).padding(horizontal = 20.dp, vertical = 16.dp),
++        verticalAlignment = Alignment.CenterVertically,
++    ) {
++        Column(Modifier.weight(1f)) {
++            Text("Saldo", color = Color.White, fontSize = 14.sp)
++            Text(rupiah(m.saldo), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
++        }
++        Box(
++            Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(Color.White).clickable(role = Role.Button) { ke("isi") }.padding(horizontal = 20.dp, vertical = 10.dp),
++            contentAlignment = Alignment.Center,
++        ) { Text("Isi saldo", color = Color(0xFF1433C9), fontSize = 16.sp, fontWeight = FontWeight.Bold) }
++    }
++    Text("Akun VPN saya", color = w.teks, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
++    if (m.akun.isEmpty()) Kartu(w) { Text("Belum ada akun VPN. Beli dulu, nanti langsung muncul di sini.", color = w.redup, fontSize = 15.sp) }
++    val milik = remember(m, dipilih) { Member.milik() }
++    m.akun.forEach { a ->
++        val dipakai = jalan && dipilih != null && milik[dipilih]?.id == a.id
++        Kartu(w, pilih = dipakai) {
++            Row(verticalAlignment = Alignment.Top) {
++                Column(Modifier.weight(1f)) {
++                    Text(a.nama, color = w.teks, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
++                    Text(if (a.hp > 0) "Untuk ${a.hp} HP" else "Bebas jumlah HP", color = w.redup, fontSize = 14.sp)
++                }
++                Text(
++                    if (a.status == "suspended") "Dijeda" else if (!a.aktif) "Sudah habis" else "Sisa ${a.hari} hari",
++                    color = if (!a.aktif || a.hari <= 3) w.bahaya else hijau(w), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp),
++                )
++            }
++            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                if (a.aktif) Tombol(if (dipakai) "Tersambung" else if (kerja.sibuk && menyambung == a.id) "Sebentar..." else "Sambungkan", Modifier.weight(1f)) {
++                    if (!dipakai) kerja.mulai { menyambung = a.id; onSambung(Member.siapkan(a.id)) }
++                }
++                if (a.bisaPanjang && a.status != "suspended") Kedua(w, "Perpanjang", Modifier.weight(1f)) { if (!kerja.sibuk) onPanjang(a.id) }
++            }
++        }
++    }
++    Kedua(w, "Beli akun baru", Modifier.fillMaxWidth()) { ke("beli") }
++    Kartu(w) {
++        Baris(w, "Riwayat saldo") { ke("riwayat") }
++        Baris(w, "Bantuan") { ke("bantuan") }
++        Baris(w, "Keluar", w.bahaya) { if (!kerja.sibuk) onKeluar() }
++    }
++}
++
++@Composable
++private fun Baris(w: Warna, teks: String, warna: Color = w.teks, onClick: () -> Unit) = Box(
++    Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.CenterStart,
++) { Text(teks, color = warna, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
++
++@Composable
++internal fun Tombol(teks: String, modifier: Modifier, onClick: () -> Unit) = Box(
++    modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(Biru)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
++    contentAlignment = Alignment.Center,
++) { Text(teks, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center) }
++
++@Composable
++private fun Petak(w: Warna, atas: String, bawah: String?, pilih: Boolean, modifier: Modifier, onClick: () -> Unit) = Column(
++    modifier.heightIn(min = 60.dp).clip(RoundedCornerShape(20.dp)).background(if (pilih) w.lembut else w.kotak)
++        .border(if (pilih) 2.dp else 1.dp, if (pilih) w.aksen else w.tepi, RoundedCornerShape(20.dp)).clickable(role = Role.RadioButton, onClick = onClick).padding(8.dp),
++    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
++) {
++    Text(atas, color = w.teks, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
++    if (bawah != null) Text(bawah, color = w.redup, fontSize = 14.sp, textAlign = TextAlign.Center)
++}
++
++@Composable
++private fun <T> Petak2(isi: List<T>, kolom: Int = 2, satu: @Composable (T, Modifier) -> Unit) = Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
++    isi.chunked(kolom).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { r.forEach { satu(it, Modifier.weight(1f)) }; repeat(kolom - r.size) { Box(Modifier.weight(1f)) } } }
++}
++
++/** Beli akun baru, atau perpanjang bila [lama] diisi. */
++@Composable
++private fun Beli(w: Warna, m: KeadaanMember, lama: AkunMember?, kerja: Kerja, onIsi: () -> Unit, selesai: (String) -> Unit) {
++    val fokus = LocalFocusManager.current
++    var harga by remember { mutableStateOf<Harga?>(null) }
++    var hari by rememberSaveable { mutableStateOf(30) }
++    var hp by rememberSaveable { mutableStateOf(lama?.hp ?: 1) }
++    var server by rememberSaveable { mutableStateOf("") }
++    var nama by rememberSaveable { mutableStateOf(m.nama.filter { it.isLetterOrDigit() && it.code < 128 }.take(12).ifEmpty { "nexaku" } + "-" + (100..999).random()) }
++    LaunchedEffect(Unit) { kerja.mulai { harga = Member.harga().also { h -> if (hari !in h.pilihan) hari = h.pilihan.firstOrNull() ?: h.min; server = h.server.firstOrNull()?.id.orEmpty() } } }
++    val h = harga ?: run { if (kerja.galat == null) Text("Memuat harga...", color = w.redup, fontSize = 15.sp); return }
++    val total = h.total(hari, hp)
++    val kurang = total - m.saldo
++
++    if (lama == null) Kartu(w) { Kotak(w, "Nama akun", nama) { nama = it.filter { c -> c.code < 128 && (c.isLetterOrDigit() || c in "_.-") }.take(32) } }
++    Kartu(w) {
++        Text(if (lama != null) "${lama.nama}, tambah berapa hari?" else "Mau berapa hari?", color = w.teks, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
++        Petak2(h.pilihan) { x, mod -> Petak(w, "$x hari", rupiah(h.total(x, hp)), x == hari, mod) { hari = x } }
++    }
++    if (lama == null && h.diskon.size > 1) Kartu(w) {
++        Text("Dipakai berapa HP?", color = w.teks, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
++        Petak2(h.diskon, 3) { (n, d), mod -> Petak(w, "$n HP", if (d > 0) "diskon $d%" else "satuan", n == hp, mod) { hp = n } }
++    }
++    if (lama == null && h.server.size > 1) Kartu(w) {
++        Text("Pilih server", color = w.teks, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
++        Petak2(h.server) { s, mod -> Petak(w, s.nama, null, s.id == server, mod) { server = s.id } }
++    }
++    Kartu(w) {
++        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++            Nilai(w, "Saldo sekarang", rupiah(m.saldo))
++            Nilai(w, "Harga", rupiah(total))
++            if (kurang > 0) Nilai(w, "Saldo kurang", rupiah(kurang), w.bahaya) else Nilai(w, "Sisa saldo", rupiah(-kurang), w.teks)
++        }
++    }
++    if (lama == null && h.server.isEmpty()) Kabar(w, "Server sedang penuh atau tidak aktif. Coba lagi nanti.", true)
++    else Utama(if (kerja.sibuk) "Sebentar..." else if (kurang > 0) "Isi saldo dulu" else "Bayar dari saldo") {
++        fokus.clearFocus()
++        if (kurang > 0) onIsi() else if (lama == null && nama.length < 3) kerja.galat = "Nama akun minimal 3 huruf." else kerja.bayar { pin ->
++            try {
++                if (lama == null) Member.beli(nama, hari, hp, server, total, pin) else Member.perpanjang(lama.id, hari, pin)
++            } catch (e: Gagal) {
++                if (e.status == 0) throw Gagal(0, "Sambungan terputus. Lihat dulu daftar akun dan saldo kamu sebelum mencoba lagi, supaya tidak terbayar dua kali.")
++                throw e
++            }
++            // Pembayaran sudah berhasil; gagal menyegarkan tidak boleh terlihat seperti gagal membayar.
++            try { Member.muat(); Member.sinkron() } catch (_: Gagal) { }
++            selesai(if (lama == null) "$nama sudah jadi. Tekan Sambungkan." else "${lama.nama} ditambah $hari hari.")
++        }
++    }
++}
++
++@Composable
++private fun Nilai(w: Warna, kiri: String, kanan: String, warna: Color? = null) = Row(Modifier.fillMaxWidth()) {
++    Text(kiri, color = if (warna == null) w.redup else w.teks, fontSize = 16.sp, fontWeight = if (warna == null) FontWeight.Normal else FontWeight.Bold, modifier = Modifier.weight(1f))
++    Text(kanan, color = warna ?: w.teks, fontSize = 16.sp, fontWeight = if (warna == null) FontWeight.Normal else FontWeight.Bold)
++}
++
++@Composable
++private fun Isi(w: Warna, m: KeadaanMember, kerja: Kerja, selesai: (String) -> Unit) {
++    val context = LocalContext.current
++    val fokus = LocalFocusManager.current
++    val lifecycleOwner = LocalLifecycleOwner.current
++    var min by remember { mutableStateOf<Long?>(null) }
++    var tagihan by remember { mutableStateOf<Tagihan?>(null) }
++    var jumlah by rememberSaveable { mutableStateOf("20000") }
++    var kini by remember { mutableLongStateOf(System.currentTimeMillis()) }
++    LaunchedEffect(Unit) { kerja.mulai { Member.isiSaldo().let { min = it.min; tagihan = it.tagihan } } }
++
++    val t = tagihan
++    // Selama QRIS tampil, saldo dilihat berkala. Bertambah berarti pembayarannya sudah masuk.
++    LaunchedEffect(lifecycleOwner, t?.id) {
++        if (t == null) return@LaunchedEffect
++        val awal = m.saldo
++        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
++            var n = 0
++            while (true) {
++                if (n++ % 5 == 0) try {
++                    val s = Member.saldo()
++                    if (s > awal) selesai("Saldo masuk ${rupiah(s - awal)}.")
++                } catch (_: Gagal) { }
++                delay(1000)
++                kini = System.currentTimeMillis()
++            }
++        }
++    }
++    if (t == null) {
++        val batas = min ?: run { if (kerja.galat == null) Text("Sebentar...", color = w.redup, fontSize = 15.sp); return }
++        Kartu(w) {
++            Text("Mau isi berapa?", color = w.teks, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
++            Petak2(listOf(10_000L, 20_000L, 50_000L, 100_000L).filter { it >= batas }) { n, mod -> Petak(w, rupiah(n), null, jumlah == n.toString(), mod) { jumlah = n.toString(); fokus.clearFocus() } }
++            Box(Modifier.padding(top = 10.dp)) { Kotak(w, "Atau isi sendiri", jumlah, KeyboardType.Number) { jumlah = it.filter(Char::isDigit).trimStart('0').take(8) } }
++            Text("Paling sedikit ${rupiah(batas)}.", color = w.redup, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
++        }
++        Utama(if (kerja.sibuk) "Sebentar..." else "Tampilkan QRIS") {
++            fokus.clearFocus()
++            val n = jumlah.toLongOrNull() ?: 0
++            if (n < batas) kerja.galat = "Paling sedikit ${rupiah(batas)}." else kerja.mulai { tagihan = Member.buatTagihan(n) }
++        }
++        return
++    }
++    val sisa = (t.habis - kini) / 1000
++    Kartu(w) {
++        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
++            Text("Bayar tepat sejumlah ini", color = w.redup, fontSize = 15.sp)
++            Text(rupiah(t.jumlah), color = w.teks, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
++            if (sisa > 0) {
++                val gambar = remember(t.id) { t.gambar?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap() }
++                if (gambar != null) Image(gambar, "Kode QRIS ${rupiah(t.jumlah)}", Modifier.widthIn(max = 280.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.FillWidth)
++                else Text("Gambar QRIS belum tersedia. Hubungi admin.", color = w.bahaya, fontSize = 15.sp, textAlign = TextAlign.Center)
++                Text(String.format(Locale.US, "Berlaku %d:%02d lagi. Saldo masuk sendiri setelah dibayar.", sisa / 60, sisa % 60), color = w.redup, fontSize = 15.sp, textAlign = TextAlign.Center)
++            } else Text("Waktunya habis. Kalau sudah terlanjur membayar, tunggu sebentar di sini.", color = w.bahaya, fontSize = 15.sp, textAlign = TextAlign.Center)
++        }
++    }
++    if (sisa > 0 && t.gambar != null) Utama("Simpan gambar QRIS") { kerja.mulai { simpanGambar(context, t.gambar, t.jumlah) } }
++    if (kini >= t.bolehLapor) Kedua(w, "Saya sudah bayar", Modifier.fillMaxWidth()) {
++        kerja.mulai { Member.laporBayar(t.id); selesai("Terima kasih. Admin akan memeriksa pembayaran ${rupiah(t.jumlah)}.") }
++    }
++    Kedua(w, "Ganti nominal", Modifier.fillMaxWidth()) { kerja.mulai { Member.batalTagihan(); tagihan = null; min = min ?: Member.isiSaldo().min } }
++}
++
++private suspend fun simpanGambar(context: Context, isi: ByteArray, jumlah: Long) = withContext(Dispatchers.IO) {
++    val nama = "QRIS-Nexaku-$jumlah.png"
++    try {
++        if (Build.VERSION.SDK_INT >= 29) {
++            val r = context.contentResolver
++            val uri = r.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
++                put(MediaStore.MediaColumns.DISPLAY_NAME, nama)
++                put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
++                put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Nexaku")
++            }) ?: throw IOException("galeri")
++            (r.openOutputStream(uri) ?: throw IOException("galeri")).use { it.write(isi) }
++            withContext(Dispatchers.Main) { Toast.makeText(context, "Tersimpan di Galeri, folder Nexaku", Toast.LENGTH_LONG).show() }
++        } else {
++            val f = File(File(context.cacheDir, "qris").apply { mkdirs() }, nama).apply { writeBytes(isi) }
++            val uri = FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.cache", f)
++            withContext(Dispatchers.Main) {
++                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Simpan atau kirim QRIS"))
++            }
++        }
++    } catch (_: IOException) { throw Gagal(0, "Gambar belum bisa disimpan. Ambil tangkapan layar saja.") }
++}
++
++@Composable
++private fun Riwayat(w: Warna, kerja: Kerja) {
++    var isi by remember { mutableStateOf<List<Catatan>?>(null) }
++    LaunchedEffect(Unit) { kerja.mulai { isi = Member.riwayat() } }
++    val daftar = isi ?: run { if (kerja.galat == null) Text("Sebentar...", color = w.redup, fontSize = 15.sp); return }
++    val tanggal = remember { SimpleDateFormat("d MMM yyyy, HH.mm", Locale.forLanguageTag("id-ID")) }
++    if (daftar.isEmpty()) Kartu(w) { Text("Belum ada riwayat.", color = w.redup, fontSize = 15.sp) }
++    else Kartu(w) {
++        daftar.take(50).forEach { c ->
++            Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
++                Column(Modifier.weight(1f)) {
++                    Text(
++                        when (c.jenis) {
++                            "vpn_purchase" -> "Beli VPN"; "vpn_renewal" -> "Perpanjang VPN"; "deposit_approved" -> "Isi saldo"; "admin_adjustment" -> "Penyesuaian admin"
++                            "purchase_refund", "vpn_renewal_refund", "ppob_refund" -> "Saldo kembali"; "ppob_purchase" -> "Pulsa dan token"; else -> "Lainnya"
++                        }, color = w.teks, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
++                    )
++                    Text(tanggal.format(Date(c.kapan)), color = w.redup, fontSize = 14.sp)
++                }
++                Text((if (c.jumlah > 0) "+" else "") + rupiah(c.jumlah), color = if (c.jumlah > 0) hijau(w) else w.teks, fontSize = 16.sp, fontWeight = FontWeight.Bold)
++            }
++        }
++    }
++}
++
++@Composable
++private fun Bantuan(w: Warna) {
++    val context = LocalContext.current
++    listOf(
++        "Cara memakai VPN" to "Di Akun saya, tekan Sambungkan pada akun yang mau dipakai. Pertama kali, Android meminta izin VPN. Tekan OK.",
++        "Saldo belum masuk" to "Pastikan yang dibayar sama persis dengan yang ditampilkan, sampai tiga angka terakhir. Kalau lewat 5 menit, buka lagi Isi saldo, lalu tekan Saya sudah bayar.",
++        "VPN tidak tersambung" to "Periksa sisa hari akun, lalu matikan dan nyalakan data seluler. Setelah itu tekan Sambungkan lagi supaya config terbaru dipakai.",
++    ).forEach { (j, i) ->
++        Kartu(w) {
++            Text(j, color = w.teks, fontSize = 17.sp, fontWeight = FontWeight.Bold)
++            Text(i, color = w.redup, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
++        }
++    }
++    Kartu(w) {
++        Text("Pulsa, token PLN, dan DANA", color = w.teks, fontSize = 17.sp, fontWeight = FontWeight.Bold)
++        Text("Saat ini dibeli lewat nexaku.com, dengan akun dan saldo yang sama.", color = w.redup, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
++        Kedua(w, "Buka nexaku.com", Modifier.fillMaxWidth()) { buka(context, PORTAL) }
++    }
++}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/NexakuHome.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/NexakuHome.kt
 new file mode 100644
-index 0000000..cb4dfd5
+index 0000000..528598a
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/NexakuHome.kt
-@@ -0,0 +1,746 @@
+@@ -0,0 +1,783 @@
 +package com.v2ray.ang.nexaku
 +
 +import android.content.Context
@@ -223,10 +1132,13 @@ index 0000000..cb4dfd5
 +import androidx.compose.foundation.layout.PaddingValues
 +import androidx.compose.foundation.layout.Row
 +import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.WindowInsets
 +import androidx.compose.foundation.layout.fillMaxSize
 +import androidx.compose.foundation.layout.fillMaxWidth
 +import androidx.compose.foundation.layout.height
 +import androidx.compose.foundation.layout.heightIn
++import androidx.compose.foundation.layout.ime
++import androidx.compose.foundation.layout.imePadding
 +import androidx.compose.foundation.layout.offset
 +import androidx.compose.foundation.layout.padding
 +import androidx.compose.foundation.layout.size
@@ -265,6 +1177,7 @@ index 0000000..cb4dfd5
 +import androidx.compose.ui.graphics.StrokeJoin
 +import androidx.compose.ui.graphics.drawscope.Stroke
 +import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.platform.LocalDensity
 +import androidx.compose.ui.semantics.Role
 +import androidx.compose.ui.text.font.FontWeight
 +import androidx.compose.ui.text.style.TextAlign
@@ -298,25 +1211,25 @@ index 0000000..cb4dfd5
 +import java.util.Locale
 +
 +/** Warna Nexaku: biru es di siang hari, biru malam saat HP memakai tema gelap. */
-+private class Warna(
++internal class Warna(
 +    val atas: Color, val bawah: Color, val lila: Color, val mint: Color, val kartu: Color, val tepi: Color,
 +    val teks: Color, val redup: Color, val aksen: Color, val lembut: Color, val bahaya: Color, val gerbang: Color, val kotak: Color,
 +)
 +
-+private val Siang = Warna(
++internal val Siang = Warna(
 +    atas = Color(0xFFEAF6FE), bawah = Color(0xFFDCEFFB), lila = Color(0xFFCBD6FF), mint = Color(0xFFC4EEE2),
 +    kartu = Color(0xC7FFFFFF), tepi = Color(0xE6FFFFFF), teks = Color(0xFF0D3450), redup = Color(0xFF4A6B80),
 +    aksen = Color(0xFF1F5FD6), lembut = Color(0xFFD9EBFB), bahaya = Color(0xFFB3261E), gerbang = Color(0xFFFFFFFF), kotak = Color(0xFFF7FCFF),
 +)
-+private val Malam = Warna(
++internal val Malam = Warna(
 +    atas = Color(0xFF10263A), bawah = Color(0xFF0C1C2C), lila = Color(0xFF27356E), mint = Color(0xFF14514C),
 +    kartu = Color(0x1FFFFFFF), tepi = Color(0x2EFFFFFF), teks = Color(0xFFEAF4FB), redup = Color(0xFFA3BBCB),
 +    aksen = Color(0xFF8CCBFF), lembut = Color(0x2E8CCBFF), bahaya = Color(0xFFFFB4AB), gerbang = Color(0xFF284A66), kotak = Color(0xFF17303F),
 +)
-+private val Biru = listOf(Color(0xFF2A5FDC), Color(0xFF0D78B2))
++internal val Biru = listOf(Color(0xFF2A5FDC), Color(0xFF0D78B2))
 +private val Es = Color(0xFFA6E3FF)
 +
-+private const val PORTAL = "https://nexaku.com/member"
++internal const val PORTAL = "https://nexaku.com/member"
 +
 +private fun loadProfiles(): List<ServersCache> =
 +    MmkvManager.decodeAllServerList().mapNotNull { guid ->
@@ -330,6 +1243,9 @@ index 0000000..cb4dfd5
 +    EConfigType.SHADOWSOCKS -> "Shadowsocks"
 +    else -> type.name
 +}
++
++private fun ketConfig(s: ServersCache, milik: Map<String, AkunMember?>): String = milik[s.guid]?.let { if (it.aktif) "Dari akun member, sisa ${it.hari} hari" else "Akun member, sudah habis" }
++    ?: "${protokol(s.profile.configType)}, ${s.profile.server}"
 +
 +private fun nama(s: ServersCache): String = s.profile.remarks.ifBlank { s.profile.server.orEmpty() }
 +
@@ -360,7 +1276,7 @@ index 0000000..cb4dfd5
 +    null
 +}
 +
-+private fun buka(context: Context, alamat: String) {
++internal fun buka(context: Context, alamat: String) {
 +    try {
 +        context.startActivity(Intent(Intent.ACTION_VIEW, alamat.toUri()))
 +    } catch (_: Exception) {
@@ -388,10 +1304,15 @@ index 0000000..cb4dfd5
 +    var hapus by remember { mutableStateOf<ServersCache?>(null) }
 +    var rilis by remember { mutableStateOf<Rilis?>(null) }
 +    var pembaruan by remember { mutableStateOf(false) }
++    var hotspot by remember { mutableStateOf(false) }
++    var tab by rememberSaveable { mutableStateOf(0) } // 0 = VPN, 1 = member
++    val member by Member.keadaan.collectAsStateWithLifecycle()
++    val tiketGoogle by Member.tiket.collectAsStateWithLifecycle()
++    LaunchedEffect(tiketGoogle) { if (tiketGoogle != null) tab = 1 }
 +
 +    LaunchedEffect(Unit) { rilis = Pembaruan.periksaBerkala() }
 +
-+    BackHandler(enabled = halaman == 1) { halaman = 0 }
++    BackHandler(enabled = tab == 0 && halaman == 1) { halaman = 0 }
 +
 +    // Daftar akun dibaca hanya saat layar terlihat. Akun yang baru ditempel langsung dipilih.
 +    LaunchedEffect(lifecycleOwner) {
@@ -399,10 +1320,10 @@ index 0000000..cb4dfd5
 +            while (true) {
 +                val baru = withContext(Dispatchers.IO) { loadProfiles() }
 +                val lama = profiles
-+                if (baru != lama) {
++                if (!Member.mengimpor && baru != lama) {
 +                    profiles = baru
 +                    val dulu = lama?.map { it.guid }?.toSet()
-+                    val masuk = if (dulu == null) emptyList() else baru.filter { it.guid !in dulu }
++                    val masuk = if (dulu == null) emptyList() else Member.milik().keys.let { milik -> baru.filter { it.guid !in dulu && it.guid !in milik } }
 +                    val dipilih = vm.uiState.value.selectedGuid
 +                    when {
 +                        masuk.isNotEmpty() -> onAction(MainAction.SelectServer(masuk.first().guid))
@@ -431,6 +1352,7 @@ index 0000000..cb4dfd5
 +
 +    val daftar = profiles.orEmpty()
 +    val dipakai = daftar.firstOrNull { it.guid == state.selectedGuid }
++    val milik = remember(member, profiles) { Member.milik() }
 +
 +    Box(
 +        Modifier
@@ -444,13 +1366,32 @@ index 0000000..cb4dfd5
 +                kabut(w.mint, size.width, size.height * .42f, size.width * .7f)
 +            }
 +    ) {
-+        if (halaman == 0) {
-+            Column(Modifier.fillMaxSize().systemBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-+                BarisAtas(w, rilis != null, { pembaruan = true }, onNavigate)
++        Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
++        Box(Modifier.weight(1f)) {
++        if (tab == 1) MemberLayar(
++            w, state.selectedGuid, state.isRunning,
++            onSambung = { guid ->
++                onAction(MainAction.SelectServer(guid))
++                if (!state.isRunning) onAction(MainAction.ToggleService)
++                onAction(MainAction.RefreshGroups)
++                tab = 0
++                halaman = 0
++            },
++            onSegarkan = { onAction(MainAction.RefreshGroups) },
++            onKeluar = {
++                if (state.isRunning && Member.milik().containsKey(state.selectedGuid)) { onAction(MainAction.ToggleService); delay(1500) }
++                Member.keluar()
++                vm.refreshSelectedGuid()
++                onAction(MainAction.RefreshGroups)
++            },
++            onKeVpn = { tab = 0 },
++        ) else if (halaman == 0) {
++            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
++                BarisAtas(w, rilis != null, { pembaruan = true }, { hotspot = true }, onNavigate)
 +                LazyColumn(
 +                    Modifier.weight(1f).widthIn(max = 560.dp).fillMaxWidth(),
-+                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 28.dp),
-+                    verticalArrangement = Arrangement.spacedBy(12.dp),
++                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 14.dp),
++                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
 +                ) {
 +                    rilis?.let { baru ->
 +                        item {
@@ -479,69 +1420,40 @@ index 0000000..cb4dfd5
 +                                )
 +                            } else {
 +                                Text(
-+                                    if (profiles != null && daftar.isEmpty()) "Tempel config dulu, lalu tekan START" else "Tekan START untuk menyambung",
++                                    "Tekan START untuk menyambung",
 +                                    color = w.redup, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
 +                                )
 +                            }
 +                        }
 +                    }
-+                    if (profiles != null && daftar.isEmpty()) item {
-+                        Kartu(w) {
-+                            Text("Masukkan akun VPN", color = w.teks, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-+                            Text(
-+                                "Salin config dari Nexaku atau dari WhatsApp, lalu tekan tombol ini. Tidak perlu login.",
-+                                color = w.redup, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
-+                            )
-+                            Utama("Tempel config") { onAction(MainAction.ImportClipboard) }
-+                            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-+                                Kedua(w, "Pindai QR", Modifier.weight(1f)) { onAction(MainAction.ImportQRcode) }
-+                                Kedua(w, "Dari file", Modifier.weight(1f)) { onAction(MainAction.ImportConfigLocal) }
-+                            }
-+                        }
-+                    }
-+                    if (daftar.isNotEmpty()) item {
-+                        Kartu(w, onClick = { halaman = 1 }) {
-+                            Row(verticalAlignment = Alignment.CenterVertically) {
-+                                Column(Modifier.weight(1f)) {
-+                                    Text("Akun yang dipakai", color = w.redup, fontSize = 13.sp)
-+                                    Text(
-+                                        dipakai?.let(::nama) ?: "Pilih akun", color = w.teks, fontSize = 19.sp,
-+                                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-+                                    )
-+                                    if (dipakai != null) Text(
-+                                        "${protokol(dipakai.profile.configType)}, ${dipakai.profile.server}",
-+                                        color = w.redup, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-+                                    )
-+                                }
-+                                Text(
-+                                    if (daftar.size > 1) "Ganti (${daftar.size})" else "Kelola",
-+                                    color = w.aksen, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp),
-+                                )
-+                            }
-+                        }
-+                    }
-+                    if (state.isRunning) item {
-+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-+                            Laju(w, "Unduh", kecepatan(traffic.downBps), traffic.downTotal, traffic.downHistory, Modifier.weight(1f))
-+                            Laju(w, "Unggah", kecepatan(traffic.upBps), traffic.upTotal, traffic.upHistory, Modifier.weight(1f))
-+                        }
-+                    }
-+                    if (daftar.isNotEmpty()) item { Kedua(w, "Tambah akun lain", Modifier.fillMaxWidth()) { tambah = true } }
-+                    if (daftar.isNotEmpty()) item { Hotspot(w, state.isRunning) }
 +                    item {
-+                        Kartu(w, onClick = { buka(context, PORTAL) }) {
-+                            Text("Portal Nexaku", color = w.teks, fontSize = 17.sp, fontWeight = FontWeight.Bold)
++                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++                            Laju(w, "Unduh", kecepatan(traffic.downBps), traffic.downTotal, traffic.downHistory, state.isRunning, Modifier.weight(1f))
++                            Laju(w, "Unggah", kecepatan(traffic.upBps), traffic.upTotal, traffic.upHistory, state.isRunning, Modifier.weight(1f))
++                        }
++                    }
++                    if (profiles != null) item {
++                        Kartu(w) {
++                            Text("Config VPN", color = w.redup, fontSize = 13.sp)
 +                            Text(
-+                                "Masuk untuk perpanjang akun, isi saldo, beli pulsa, dan top up DANA. Tidak wajib untuk memakai VPN.",
-+                                color = w.redup, fontSize = 14.sp, modifier = Modifier.padding(top = 3.dp),
++                                dipakai?.let(::nama) ?: if (daftar.isEmpty()) "Belum ada config" else "Pilih config", color = w.teks, fontSize = 19.sp,
++                                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
 +                            )
++                            Text(
++                                dipakai?.let { ketConfig(it, milik) } ?: "Tempel config, atau masuk sebagai member",
++                                color = w.redup, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
++                            )
++                            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                                Tombol("Tempel config", Modifier.weight(1f)) { onAction(MainAction.ImportClipboard) }
++                                Kedua(w, "Kelola config", Modifier.weight(1f)) { halaman = 1 }
++                            }
 +                        }
 +                    }
 +                }
 +            }
 +        } else {
 +            DaftarAkun(
-+                w, daftar, state.selectedGuid, state.isRunning,
++                w, daftar, milik, state.selectedGuid, state.isRunning,
 +                onBack = { halaman = 0 },
 +                onPilih = { onAction(MainAction.SelectServer(it.guid)) },
 +                onSalin = { item ->
@@ -553,9 +1465,31 @@ index 0000000..cb4dfd5
 +                onUbah = { onAction(MainAction.EditServer(it.guid, it.profile)) },
 +                onHapus = { hapus = it },
 +                onTambah = { tambah = true },
++                onAction = onAction,
 +            )
 +        }
++        }
++        if (WindowInsets.ime.getBottom(LocalDensity.current) == 0) Row(
++            Modifier.align(Alignment.CenterHorizontally).padding(start = 14.dp, end = 14.dp, bottom = 10.dp).widthIn(max = 532.dp).fillMaxWidth()
++                .clip(RoundedCornerShape(32.dp)).background(w.kotak).padding(6.dp),
++            horizontalArrangement = Arrangement.spacedBy(6.dp),
++        ) {
++            listOf("VPN", if (member.masuk) "Akun saya" else "Masuk").forEachIndexed { i, teks ->
++                Box(
++                    Modifier.weight(1f).heightIn(min = 50.dp).clip(RoundedCornerShape(26.dp)).background(if (tab == i) w.lembut else Color.Transparent)
++                        .clickable(role = Role.Tab) { if (tab == i && i == 0) halaman = 0; tab = i },
++                    contentAlignment = Alignment.Center,
++                ) { Text(teks, color = if (tab == i) w.aksen else w.redup, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
++            }
++        }
++        }
 +    }
++
++    if (hotspot) AlertDialog(
++        onDismissRequest = { hotspot = false }, containerColor = w.kotak, titleContentColor = w.teks,
++        text = { Hotspot(w, state.isRunning) },
++        confirmButton = { TextButton(onClick = { hotspot = false }) { Text("Tutup", color = w.aksen) } },
++    )
 +
 +    if (pembaruan) DialogPembaruan(w, rilis, { rilis = it }) { pembaruan = false }
 +
@@ -565,6 +1499,7 @@ index 0000000..cb4dfd5
 +        title = { Text("Tambah akun VPN") },
 +        text = {
 +            Column {
++                if (!member.masuk) Pilihan(w, "Masuk member", "Akun VPN kamu langsung muncul") { tambah = false; tab = 1 }
 +                Pilihan(w, "Tempel config", "Dari link yang sudah disalin") { tambah = false; onAction(MainAction.ImportClipboard) }
 +                Pilihan(w, "Pindai QR", "Dari HP lain, tanpa internet") { tambah = false; onAction(MainAction.ImportQRcode) }
 +                Pilihan(w, "Dari file", "File teks berisi config") { tambah = false; onAction(MainAction.ImportConfigLocal) }
@@ -592,7 +1527,7 @@ index 0000000..cb4dfd5
 +}
 +
 +@Composable
-+private fun BarisAtas(w: Warna, adaBaru: Boolean, onPembaruan: () -> Unit, onNavigate: (MainDestination) -> Unit) {
++private fun BarisAtas(w: Warna, adaBaru: Boolean, onPembaruan: () -> Unit, onHotspot: () -> Unit, onNavigate: (MainDestination) -> Unit) {
 +    var menu by remember { mutableStateOf(false) }
 +    Row(
 +        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
@@ -611,6 +1546,7 @@ index 0000000..cb4dfd5
 +                fun baris(teks: String, ke: MainDestination) =
 +                    DropdownMenuItem(text = { Text(teks, color = w.teks) }, onClick = { menu = false; onNavigate(ke) })
 +                baris("Pilih aplikasi yang memakai VPN", MainDestination.PerAppProxy)
++                DropdownMenuItem(text = { Text("Bagikan ke hotspot", color = w.teks) }, onClick = { menu = false; onHotspot() })
 +                baris("Langganan", MainDestination.Subscriptions)
 +                baris("Pengaturan", MainDestination.Settings)
 +                DropdownMenuItem(
@@ -802,14 +1738,14 @@ index 0000000..cb4dfd5
 +}
 +
 +@Composable
-+private fun Laju(w: Warna, judul: String, laju: Pair<String, String>, total: Long, riwayat: List<Float>, modifier: Modifier) {
++private fun Laju(w: Warna, judul: String, laju: Pair<String, String>, total: Long, riwayat: List<Float>, jalan: Boolean, modifier: Modifier) {
 +    Kartu(w, modifier) {
 +        Text(judul, color = w.redup, fontSize = 13.sp)
 +        Row(verticalAlignment = Alignment.Bottom) {
 +            Text(laju.first, color = w.teks, fontSize = 26.sp, fontWeight = FontWeight.Bold)
 +            Text(laju.second, color = w.redup, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
 +        }
-+        Canvas(Modifier.fillMaxWidth().height(24.dp).padding(vertical = 3.dp)) {
++        if (jalan) Canvas(Modifier.fillMaxWidth().height(24.dp).padding(vertical = 3.dp)) {
 +            if (riwayat.size >= 2) {
 +                val puncak = riwayat.max().coerceAtLeast(1f)
 +                val p = Path()
@@ -864,14 +1800,14 @@ index 0000000..cb4dfd5
 +
 +@Composable
 +private fun DaftarAkun(
-+    w: Warna, daftar: List<ServersCache>, dipilih: String?, jalan: Boolean,
++    w: Warna, daftar: List<ServersCache>, milik: Map<String, AkunMember?>, dipilih: String?, jalan: Boolean,
 +    onBack: () -> Unit, onPilih: (ServersCache) -> Unit, onSalin: (ServersCache) -> Unit,
-+    onUbah: (ServersCache) -> Unit, onHapus: (ServersCache) -> Unit, onTambah: () -> Unit,
++    onUbah: (ServersCache) -> Unit, onHapus: (ServersCache) -> Unit, onTambah: () -> Unit, onAction: (MainAction) -> Unit,
 +) {
-+    Column(Modifier.fillMaxSize().systemBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
++    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
 +        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
 +            TextButton(onClick = onBack) { Text("Kembali", color = w.aksen, fontSize = 16.sp) }
-+            Text("Akun VPN", color = w.teks, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
++            Text("Kelola config", color = w.teks, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
 +            TextButton(onClick = onTambah) { Text("Tambah", color = w.aksen, fontSize = 16.sp) }
 +        }
 +        LazyColumn(
@@ -881,7 +1817,7 @@ index 0000000..cb4dfd5
 +        ) {
 +            if (daftar.isEmpty()) item {
 +                Text(
-+                    "Belum ada akun. Tekan Tambah untuk menempel config.", color = w.redup, fontSize = 15.sp, textAlign = TextAlign.Center,
++                    "Belum ada config. Tambahkan dengan salah satu cara di bawah.", color = w.redup, fontSize = 15.sp, textAlign = TextAlign.Center,
 +                    modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
 +                )
 +            }
@@ -890,18 +1826,28 @@ index 0000000..cb4dfd5
 +                Kartu(w, pilih = ini, onClick = { onPilih(a) }) {
 +                    Text(nama(a), color = w.teks, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
 +                    Text(
-+                        "${protokol(a.profile.configType)}, ${a.profile.server}", color = w.redup, fontSize = 14.sp,
++                        ketConfig(a, milik), color = w.redup, fontSize = 14.sp,
 +                        maxLines = 1, overflow = TextOverflow.Ellipsis,
 +                    )
 +                    Text(
-+                        if (ini && jalan) "Sedang tersambung" else if (ini) "Dipakai" else "Ketuk untuk memakai",
++                        if (ini && jalan) "Sedang tersambung" else if (ini) "Dipakai" else "Tidak dipakai",
 +                        color = if (ini) w.aksen else w.redup, fontSize = 14.sp,
 +                        fontWeight = if (ini) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
 +                    )
 +                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                        if (!ini) Kedua(w, "Pakai", Modifier.weight(1f)) { onPilih(a) }
 +                        Kedua(w, "Salin", Modifier.weight(1f)) { onSalin(a) }
-+                        Kedua(w, "Ubah", Modifier.weight(1f)) { onUbah(a) }
++                        if (ini) Kedua(w, "Ubah", Modifier.weight(1f)) { onUbah(a) }
 +                        Kedua(w, "Hapus", Modifier.weight(1f), w.bahaya) { onHapus(a) }
++                    }
++                }
++            }
++            item {
++                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                    Utama("Tempel config") { onAction(MainAction.ImportClipboard) }
++                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                        Kedua(w, "Pindai QR", Modifier.weight(1f)) { onAction(MainAction.ImportQRcode) }
++                        Kedua(w, "Dari file", Modifier.weight(1f)) { onAction(MainAction.ImportConfigLocal) }
 +                    }
 +                }
 +            }
@@ -910,7 +1856,7 @@ index 0000000..cb4dfd5
 +}
 +
 +@Composable
-+private fun Kartu(w: Warna, modifier: Modifier = Modifier, pilih: Boolean = false, onClick: (() -> Unit)? = null, isi: @Composable () -> Unit) {
++internal fun Kartu(w: Warna, modifier: Modifier = Modifier, pilih: Boolean = false, onClick: (() -> Unit)? = null, isi: @Composable () -> Unit) {
 +    val bentuk = RoundedCornerShape(26.dp)
 +    Column(
 +        modifier.fillMaxWidth().clip(bentuk).background(w.kartu)
@@ -921,7 +1867,7 @@ index 0000000..cb4dfd5
 +}
 +
 +@Composable
-+private fun Utama(teks: String, onClick: () -> Unit) {
++internal fun Utama(teks: String, onClick: () -> Unit) {
 +    Box(
 +        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(Biru))
 +            .clickable(role = Role.Button, onClick = onClick).padding(12.dp),
@@ -930,7 +1876,7 @@ index 0000000..cb4dfd5
 +}
 +
 +@Composable
-+private fun Kedua(w: Warna, teks: String, modifier: Modifier, warna: Color = w.aksen, onClick: () -> Unit) {
++internal fun Kedua(w: Warna, teks: String, modifier: Modifier, warna: Color = w.aksen, onClick: () -> Unit) {
 +    Box(
 +        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(w.lembut)
 +            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
@@ -1433,7 +2379,7 @@ index cc1e537..b48aad7 100644
  }
  
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainActivity.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainActivity.kt
-index 8e0cabc..61e1a43 100644
+index 8e0cabc..5283ec0 100644
 --- a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainActivity.kt
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainActivity.kt
 @@ -30,7 +30,7 @@ import com.v2ray.ang.ui.mobile.SubSettingActivity
@@ -1445,16 +2391,17 @@ index 8e0cabc..61e1a43 100644
  import com.v2ray.ang.ui.mobile.server.ProfileEditorResult
  import com.v2ray.ang.ui.mobile.server.ServerCustomConfigActivity
  import com.v2ray.ang.ui.mobile.server.ServerGroupActivity
-@@ -92,6 +92,8 @@ open class MainActivity : HelperBaseComponentActivity() {
+@@ -92,6 +92,9 @@ open class MainActivity : HelperBaseComponentActivity() {
  
      override fun onCreate(savedInstanceState: Bundle?) {
          super.onCreate(savedInstanceState)
 +        com.v2ray.ang.nexaku.TrafficMonitor.ensureDefaults()
 +        com.v2ray.ang.nexaku.Statistik.pingIfDue()
++        com.v2ray.ang.nexaku.Member.mulai(this)
          mainViewModel.onAction(MainAction.Initialize)
  
          checkAndRequestPermission(PermissionType.POST_NOTIFICATIONS) {}
-@@ -123,7 +125,7 @@ open class MainActivity : HelperBaseComponentActivity() {
+@@ -123,7 +126,7 @@ open class MainActivity : HelperBaseComponentActivity() {
          onAction: (MainAction) -> Unit,
          onNavigate: (MainDestination) -> Unit
      ) {
@@ -1492,18 +2439,23 @@ index 1b54728..b70866b 100644
              setupGroupTab(forceRefresh = true).join()
          }
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/vm/UrlSchemeViewModel.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/vm/UrlSchemeViewModel.kt
-index a04ffd1..757a5c6 100644
+index a04ffd1..52e562f 100644
 --- a/V2rayNG/app/src/main/java/com/v2ray/ang/vm/UrlSchemeViewModel.kt
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/vm/UrlSchemeViewModel.kt
-@@ -26,6 +26,7 @@ class UrlSchemeViewModel(application: Application) : BaseViewModel(application)
+@@ -26,6 +26,12 @@ class UrlSchemeViewModel(application: Application) : BaseViewModel(application)
                  Intent.ACTION_SEND -> source.getStringExtra(Intent.EXTRA_TEXT).takeIf { source.type == "text/plain" }
                  Intent.ACTION_VIEW -> when (uri?.host) {
                      "install-config", "install-sub" -> uri.getQueryParameter("url")
 +                    "nexaku.com" -> uri.encodedFragment // akun dibawa utuh di link, tidak perlu internet
++                    "masuk" -> { // kembali dari login Google di browser
++                        uri.getQueryParameter("tiket")?.takeIf { it.matches(Regex("[0-9a-f]{48}")) }?.let { com.v2ray.ang.nexaku.Member.tiket.value = it }
++                        _viewModelEvent.send(UrlSchemeViewModelEvent.ImportFinished(false))
++                        return@launch
++                    }
                      else -> {
                          toastError(R.string.toast_failure)
                          _viewModelEvent.send(UrlSchemeViewModelEvent.ImportFinished(false))
-@@ -47,7 +48,7 @@ class UrlSchemeViewModel(application: Application) : BaseViewModel(application)
+@@ -47,7 +53,7 @@ class UrlSchemeViewModel(application: Application) : BaseViewModel(application)
                      LogUtil.e(AppConfig.TAG, "Malformed encoding in external import", e)
                      return@withContext false
                  }

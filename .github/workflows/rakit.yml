@@ -1,0 +1,104 @@
+name: Rakit dan uji
+on:
+  push:
+    branches: [nexaku-vpn]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  NDK_VERSION: '30.0.16248370'
+  DASAR: c149b06cdcc7b548e83e2146be3cf268db8442b0
+jobs:
+  rakit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - name: Ambil kode dasar dan pasang perubahan Nexaku
+        run: |
+          git clone -q https://github.com/2dust/v2rayNG.git dasar
+          cd dasar && git checkout -q "$DASAR" && git submodule update --init --recursive --force -q
+          git apply ../nexaku-vpn.patch
+          sed -i "s/versionCode = 1$/versionCode = $GITHUB_RUN_NUMBER/; s/versionName = \"1.0.0\"/versionName = \"$(cat ../VERSI)\"/" V2rayNG/app/build.gradle.kts
+          grep -nE "applicationId =|versionCode =|versionName =" V2rayNG/app/build.gradle.kts
+          echo "INTI=$(cd AndroidLibXrayLite && git describe --tags --exact-match)" >> $GITHUB_ENV
+      - uses: android-actions/setup-android@v4
+        with:
+          log-accepted-android-sdk-licenses: false
+          cmdline-tools-version: '14742923'
+          packages: 'platforms;android-37.1 build-tools;37.0.0 platform-tools'
+      - name: NDK
+        run: |
+          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=0 --install "ndk;$NDK_VERSION"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> $GITHUB_ENV
+      - uses: actions/cache@v6
+        id: hev
+        with:
+          path: dasar/libs
+          key: hev-${{ env.NDK_VERSION }}-${{ env.DASAR }}
+      - if: steps.hev.outputs.cache-hit != 'true'
+        working-directory: dasar
+        run: bash compile-hevtun.sh
+      - name: Inti Xray
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          cp -r dasar/libs dasar/V2rayNG/app
+          gh release download "$INTI" -R 2dust/AndroidLibXrayLite -p libv2ray.aar -D dasar/V2rayNG/app/libs
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: '21' }
+      - name: Rakit APK
+        working-directory: dasar/V2rayNG
+        run: |
+          S=$(openssl rand -hex 12); keytool -genkeypair -keystore $RUNNER_TEMP/k.jks -storetype PKCS12 -alias nexaku -keyalg RSA -keysize 2048 -validity 30 -storepass "$S" -keypass "$S" -dname "CN=Hanya untuk uji"
+          echo "sdk.dir=${ANDROID_HOME}" > local.properties; chmod 755 gradlew
+          ./gradlew assemblePlaystoreRelease -PNDK_VERSION="$NDK_VERSION" -PABI_FILTERS="arm64-v8a;armeabi-v7a;x86_64" \
+            -Pandroid.injected.signing.store.file=$RUNNER_TEMP/k.jks -Pandroid.injected.signing.store.password="$S" \
+            -Pandroid.injected.signing.key.alias=nexaku -Pandroid.injected.signing.key.password="$S" 2>&1 | tee $GITHUB_WORKSPACE/rakit.log
+          exit ${PIPESTATUS[0]}
+      - run: mkdir -p apk && cp dasar/V2rayNG/app/build/outputs/apk/playstore/release/*.apk apk/ && ls -l apk
+      - uses: actions/upload-artifact@v7
+        with: { name: apk, path: apk }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: log, path: rakit.log }
+  uji:
+    needs: rakit
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: { api: [28, 34] }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { name: apk, path: apk }
+      - name: Siapkan server VPN uji
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          gh release download -R XTLS/Xray-core -p Xray-linux-64.zip && unzip -q Xray-linux-64.zip -d xray
+          (./xray/xray run -c uji/server.json > server.log 2>&1 &)
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          script: python3 uji/hp.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: 'layar-${{ matrix.api }}', path: hasil }
+  simpan:
+    needs: [rakit, uji]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { path: /tmp/semua }
+      - run: |
+          mkdir /tmp/h && cp -r /tmp/semua/* /tmp/h/ && rm -f /tmp/h/apk/*x86_64* && cd /tmp/h && echo "rakit ${{ needs.rakit.result }}, uji ${{ needs.uji.result }}, nomor $GITHUB_RUN_NUMBER" > HASIL && git init -qb hasil-rakitan && git add -A
+          git -c user.name=suyadifile -c user.email=191662873+suyadifile@users.noreply.github.com commit -qm "Hasil rakitan $GITHUB_RUN_NUMBER"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" hasil-rakitan

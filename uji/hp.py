@@ -48,7 +48,7 @@ for b in ("OK", "Oke", "ALLOW", "Allow"):
 s = tunggu(lambda: "Tersambung" in layar(), 40); t = layar(); ok("tersambung", s and "STOP" in t, t); time.sleep(6)
 ok("lalu lintas lewat server VPN", tunggu(lambda: "accepted" in srv(), 40), srv()[-900:]); foto("5-tersambung")
 ketuk("Ketuk untuk tes koneksi", wajib=False); ok("tes koneksi", tunggu(lambda: "Internet lancar" in layar(), 40), layar()); foto("6-tes")
-sh("input swipe 500 1700 500 500 300"); time.sleep(2); t = layar(); foto("7-bawah"); ok("kecepatan dan hotspot tampil", "Unggah" in t and "Bagikan ke hotspot" in t, t); sh("input swipe 500 500 500 1700 300"); time.sleep(1)
+geser = lambda: (sh("input swipe 500 1500 500 600 600"), time.sleep(2), "Bagikan ke hotspot" in layar())[-1]; tunggu(geser, 25); t = layar(); foto("7-bawah"); ok("kecepatan dan hotspot tampil", "Unggah" in t and "Bagikan ke hotspot" in t, t); [sh("input swipe 500 600 500 1500 600") for _ in range(3)]; time.sleep(1)
 sh("input keyevent HOME"); time.sleep(5); sh(buka); time.sleep(4); t = layar(); ok("tetap tersambung setelah ditutup", "Tersambung" in t, t); m = re.search(r"(\d\d):(\d\d):(\d\d)", t); ok("lama sambungan tidak mengulang", m and int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]) >= 15, t)
 sh("cmd statusbar expand-notifications"); time.sleep(3); foto("8-notifikasi"); t = layar(); ok("notifikasi", "Nexaku" in t and not re.search("suyadi|v2rayng", t, re.I), t); sh("cmd statusbar collapse"); time.sleep(2)
 ketuk("Kelola"); ketuk("Hapus"); n = len([x for x in pohon().iter("node") if x.get("text") == "Hapus"]); ketuk("Hapus", n - 1); time.sleep(3); t = layar(); ok("akun yang sedang tersambung tidak terhapus", "Nexaku-Budi-1" in t, t); ketuk("Kembali")
@@ -57,7 +57,10 @@ ketuk("Menu"); foto("9-menu"); t = layar(); ok("menu pembaruan", re.search("Peri
 if "Perbarui aplikasi" in t: # server sedang menawarkan versi uji untuk HP virtual
     ketuk("Perbarui aplikasi"); ok("versi baru ditawarkan", tunggu(lambda: "Ukuran" in layar() and "Perbarui" in layar(), 20), layar()); foto("13-pembaruan"); sh(f"appops set {A} REQUEST_INSTALL_PACKAGES allow"); ketuk("Perbarui")
     fokus = lambda: "".join(x for x in sh("dumpsys window").splitlines() if "mCurrentFocus" in x); ok("terunduh, pemasang Android terbuka", tunggu(lambda: "packageinstaller" in fokus().lower(), 120), fokus() + layar()); foto("14-pemasang")
-    sh("input keyevent BACK"); time.sleep(3); t = layar(); ok("kembali ke aplikasi, tinggal pasang", "Siap dipasang" in t, t); foto("15-siap"); ketuk("Tutup"); ketuk("Menu"); t = layar()
+    sh("input keyevent BACK"); time.sleep(3)
+    for b in ("CANCEL", "Cancel"):
+        if b in layar().split("\n"): ketuk(b, wajib=False); time.sleep(2); break
+    t = layar(); ok("kembali ke aplikasi, tinggal pasang", "Siap dipasang" in t, t); foto("15-siap"); ketuk("Tutup"); ketuk("Menu"); t = layar()
 ok("statistik bisa dimatikan", "Statistik anonim: nyala" in t, t); ketuk("Pengaturan"); time.sleep(3); foto("10-pengaturan"); sh("input keyevent BACK"); time.sleep(2)
 adb("shell", f"am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'halo ini bukan config' -n {A}/com.v2ray.ang.ui.UrlSchemeActivity"); time.sleep(4); t = layar(); ok("teks sembarangan tidak merusak", "START" in t and "Nexaku-Budi-1" in t, t)
 if int(sh("getprop ro.build.version.sdk")) >= 29: sh("cmd uimode night yes"); time.sleep(3); sh(buka); time.sleep(3); foto("11-gelap"); sh("cmd uimode night no")

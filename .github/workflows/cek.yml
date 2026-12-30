@@ -1,0 +1,9 @@
+name: Cek unduhan
+on: { push: { branches: [cek-unduhan] } }
+permissions: { contents: read }
+jobs:
+  cek:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for u in nexaku-vpn.apk nexaku-vpn-hp-lama.apk nexaku-vpn-1.1.0-arm64-v8a.apk; do curl -sSL -D h.txt -o a.apk -w "%{http_code} %{url_effective} %{size_download} %{content_type} %{time_total}s\n" https://nexaku.com/unduh/$u; grep -i content-disposition h.txt; sha256sum a.apk; done

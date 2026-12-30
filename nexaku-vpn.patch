@@ -141,7 +141,7 @@ index 1ca5477..49ab8fc 100644
              Utils.setClipboard(context, context.getString(R.string.toast_allow_insecure_deprecated))
          }
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/handler/NotificationManager.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/handler/NotificationManager.kt
-index d3c9e2a..3b9db70 100644
+index d3c9e2a..8abc47c 100644
 --- a/V2rayNG/app/src/main/java/com/v2ray/ang/handler/NotificationManager.kt
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/handler/NotificationManager.kt
 @@ -137,6 +137,7 @@ object NotificationManager {
@@ -160,7 +160,7 @@ index d3c9e2a..3b9db70 100644
      }
  
      /**
-@@ -266,6 +268,12 @@ object NotificationManager {
+@@ -266,16 +268,22 @@ object NotificationManager {
          val proxyTotal = proxyUplink + proxyDownlink
          val directTotal = directUplink + directDownlink
          val zeroSpeed = proxyTotal + directTotal == 0L
@@ -173,9 +173,21 @@ index d3c9e2a..3b9db70 100644
          if (!zeroSpeed || !lastZeroSpeed) {
              val text = StringBuilder()
              appendSpeedString(
+-                text, AppConfig.TAG_PROXY,
++                text, "VPN",
+                 proxyUplink / sinceLastQueryInSeconds,
+                 proxyDownlink / sinceLastQueryInSeconds
+             )
+ 
+             appendSpeedString(
+-                text, AppConfig.TAG_DIRECT,
++                text, "Langsung",
+                 directUplink / sinceLastQueryInSeconds,
+                 directDownlink / sinceLastQueryInSeconds
+             )
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/NexakuHome.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/NexakuHome.kt
 new file mode 100644
-index 0000000..65cf845
+index 0000000..9d20a06
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/NexakuHome.kt
 @@ -0,0 +1,612 @@
@@ -445,7 +457,7 @@ index 0000000..65cf845
 +                            } else {
 +                                Text(
 +                                    if (profiles != null && daftar.isEmpty()) "Tempel config dulu, lalu tekan START" else "Tekan START untuk menyambung",
-+                                    color = w.redup, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
++                                    color = w.redup, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
 +                                )
 +                            }
 +                        }
@@ -1079,7 +1091,7 @@ index 8e0cabc..1ef78fd 100644
  
      private fun handleMainAction(action: MainAction) {
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/vm/MainViewModel.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/vm/MainViewModel.kt
-index 1b54728..5b33d97 100644
+index 1b54728..b70866b 100644
 --- a/V2rayNG/app/src/main/java/com/v2ray/ang/vm/MainViewModel.kt
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/vm/MainViewModel.kt
 @@ -652,7 +652,7 @@ class MainViewModel(
@@ -1091,6 +1103,21 @@ index 1b54728..5b33d97 100644
                      }
                  } catch (cancelled: CancellationException) {
                      throw cancelled
+@@ -879,12 +879,13 @@ class MainViewModel(
+     }
+ 
+     fun removeServerAndRefresh(guid: String) {
+-        if (guid == uiState.value.selectedGuid) {
++        if (guid == uiState.value.selectedGuid && uiState.value.isRunning) {
+             toast(R.string.toast_action_not_allowed)
+             return
+         }
+         viewModelScope.launch(ioDispatcher) {
+             removeServer(guid)
++            refreshSelectedGuid()
+             cacheMutex.withLock { groupDataCache.clear() }
+             setupGroupTab(forceRefresh = true).join()
+         }
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/vm/UrlSchemeViewModel.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/vm/UrlSchemeViewModel.kt
 index a04ffd1..757a5c6 100644
 --- a/V2rayNG/app/src/main/java/com/v2ray/ang/vm/UrlSchemeViewModel.kt
@@ -6867,7 +6894,7 @@ index c5d5899..22230fc 100644
  </resources>
 \ No newline at end of file
 diff --git a/V2rayNG/app/src/main/res/values/strings.xml b/V2rayNG/app/src/main/res/values/strings.xml
-index 6187c63..ccb5319 100644
+index 6187c63..7a6eb8a 100644
 --- a/V2rayNG/app/src/main/res/values/strings.xml
 +++ b/V2rayNG/app/src/main/res/values/strings.xml
 @@ -1,9 +1,9 @@
@@ -6923,7 +6950,43 @@ index 6187c63..ccb5319 100644
      <string name="menu_item_import_config_qrcode">Import from QR code</string>
      <string name="menu_item_import_config_clipboard">Import from Clipboard</string>
      <string name="menu_item_import_config_local">Import from a local file</string>
-@@ -114,21 +114,21 @@
+@@ -49,17 +49,17 @@
+     <string name="confirm_delete_visible_profiles">Are you sure you want to delete all profiles currently shown?</string>
+     <string name="confirm_delete_duplicate_profiles">Are you sure you want to delete all duplicate profiles currently shown?</string>
+     <string name="confirm_delete_invalid_profiles">Please test the profiles first. Are you sure you want to delete all invalid profiles currently shown?</string>
+-    <string name="confirm_delete_profile">Are you sure you want to delete this profile?</string>
++    <string name="confirm_delete_profile">Hapus akun ini?</string>
+     <string name="confirm_delete_policy_group">Are you sure you want to delete this policy group?</string>
+     <string name="confirm_delete_proxy_chain_member">Are you sure you want to delete this chain member?</string>
+     <string name="confirm_delete_routing_rule">Are you sure you want to delete this routing rule?</string>
+     <string name="confirm_delete_subscription_group">Are you sure you want to delete this subscription group?</string>
+     <string name="confirm_delete_asset_file">Are you sure you want to delete this asset file?</string>
+     <string name="confirm_delete_asset_source">Are you sure you want to delete this asset source?</string>
+-    <string name="server_lab_remarks">remarks</string>
+-    <string name="server_lab_address">address</string>
+-    <string name="server_lab_port">port</string>
+-    <string name="server_lab_id">id</string>
++    <string name="server_lab_remarks">Nama</string>
++    <string name="server_lab_address">Alamat server</string>
++    <string name="server_lab_port">Port</string>
++    <string name="server_lab_id">ID (UUID)</string>
+     <string name="server_lab_alterid">alterId</string>
+     <string name="server_lab_security">security</string>
+     <string name="server_lab_network">Network</string>
+@@ -89,9 +89,9 @@
+     <string name="server_lab_stream_alpn" translatable="false">ALPN</string>
+     <string name="server_lab_allow_insecure">allowInsecure</string>
+     <string name="server_lab_sni" translatable="false">SNI</string>
+-    <string name="server_lab_address3">address</string>
+-    <string name="server_lab_port3">port</string>
+-    <string name="server_lab_id3">password</string>
++    <string name="server_lab_address3">Alamat server</string>
++    <string name="server_lab_port3">Port</string>
++    <string name="server_lab_id3">Kata sandi</string>
+     <string name="server_lab_security3">security</string>
+     <string name="server_lab_id4">Password (optional)</string>
+     <string name="server_lab_security4">User (optional)</string>
+@@ -114,23 +114,23 @@
      <string name="server_lab_remote_dns_hint">If empty, defaults to %1$s. IPv6 addresses are used only when IPv6 is enabled.</string>
      <string name="server_lab_kcp_mtu">mKCP MTU (optional, default 1350)</string>
      <string name="server_lab_kcp_tti">mKCP TTI (optional, default 50 ms)</string>
@@ -6953,28 +7016,209 @@ index 6187c63..ccb5319 100644
 -    <string name="toast_malformed_json">Invalid configuration.</string>
 +    <string name="toast_malformed_json">Config tidak sah.</string>
      <string name="server_lab_request_host6">Host (SNI) (optional)</string>
-     <string name="toast_action_not_allowed">Action not allowed</string>
+-    <string name="toast_action_not_allowed">Action not allowed</string>
++    <string name="toast_action_not_allowed">Akun ini sedang dipakai. Tekan STOP dulu, lalu hapus.</string>
      <string name="server_obfs_password">Obfs password</string>
-@@ -189,14 +189,14 @@
+     <string name="server_obfs_type">Obfs type</string>
+     <string name="server_lab_min_packet_size">Min packet size (optional, default 512)</string>
+@@ -189,31 +189,31 @@
      <string name="app_picker_unknown_app">Unknown app (UID not recognized)</string>
  
      <!-- Preferences -->
 -    <string name="title_settings">Settings</string>
 -    <string name="title_advanced">Advanced Settings</string>
-+    <string name="title_settings">Pengaturan</string>
-+    <string name="title_advanced">Pengaturan lanjutan</string>
-     <string name="title_core_settings">Core Settings</string>
+-    <string name="title_core_settings">Core Settings</string>
 -    <string name="title_vpn_settings">VPN Settings</string>
 -    <string name="title_pref_per_app_proxy">Per-app proxy</string>
++    <string name="title_settings">Pengaturan</string>
++    <string name="title_advanced">Pengaturan lanjutan</string>
++    <string name="title_core_settings">Pengaturan inti</string>
 +    <string name="title_vpn_settings">Pengaturan VPN</string>
 +    <string name="title_pref_per_app_proxy">Pilih aplikasi yang memakai VPN</string>
      <string name="action_info">Info</string>
-     <string name="summary_pref_per_app_proxy">General: checked apps use the proxy, and unchecked apps connect directly;\nBypass mode: checked apps connect directly, and unchecked apps use the proxy.\nThe option to automatically select apps that should use the proxy is in the menu.</string>
+-    <string name="summary_pref_per_app_proxy">General: checked apps use the proxy, and unchecked apps connect directly;\nBypass mode: checked apps connect directly, and unchecked apps use the proxy.\nThe option to automatically select apps that should use the proxy is in the menu.</string>
 -    <string name="title_pref_is_booted">Connect after device boot</string>
+-    <string name="summary_pref_is_booted">Automatically connect to the selected server after the device starts. Android may restrict background starts.</string>
+-    <string name="title_system_vpn_settings">System VPN settings</string>
+-    <string name="summary_system_vpn_settings">Open Android VPN settings to configure Always-on VPN, if supported by this device.</string>
+-    <string name="toast_system_vpn_settings_unavailable">System VPN settings are unavailable.</string>
++    <string name="summary_pref_per_app_proxy">Biasa: aplikasi yang dicentang memakai VPN, yang lain tidak.\nTerbalik: aplikasi yang dicentang tidak memakai VPN, yang lain memakai.\nPilihan otomatis ada di menu.</string>
 +    <string name="title_pref_is_booted">Sambungkan saat HP menyala</string>
-     <string name="summary_pref_is_booted">Automatically connect to the selected server after the device starts. Android may restrict background starts.</string>
-     <string name="title_system_vpn_settings">System VPN settings</string>
-     <string name="summary_system_vpn_settings">Open Android VPN settings to configure Always-on VPN, if supported by this device.</string>
++    <string name="summary_pref_is_booted">Menyambung sendiri ke akun yang dipilih setelah HP menyala. Beberapa HP membatasinya.</string>
++    <string name="title_system_vpn_settings">Pengaturan VPN Android</string>
++    <string name="summary_system_vpn_settings">Buka pengaturan Android untuk menyalakan VPN selalu aktif, kalau HP ini mendukung.</string>
++    <string name="toast_system_vpn_settings_unavailable">Pengaturan VPN Android tidak tersedia.</string>
+ 
+ 
+     <string name="subscription_updater_job_tips">The task will run in the background, and progress information will be displayed in the notification.</string>
+-    <string name="title_pref_auto_test_after_update_subscription">Auto test after updating subscription</string>
+-    <string name="summary_pref_auto_test_after_update_subscription">Automated testing takes a long time.</string>
+-    <string name="title_pref_auto_remove_invalid_after_test">Auto delete invalid config after testing</string>
+-    <string name="summary_pref_auto_remove_invalid_after_test">Deleted config cannot be recovered.</string>
+-    <string name="title_pref_auto_sort_after_test">Auto sort after testing</string>
+-    <string name="summary_pref_auto_sort_after_test">Test results may not be accurate;</string>
+-
+-    <string name="title_mux_settings">Mux Settings</string>
+-    <string name="title_pref_mux_enabled">Enable Mux</string>
+-    <string name="summary_pref_mux_enabled">Faster, but it may cause unstable connectivity\nCustomize how to handle TCP, UDP and QUIC below</string>
++    <string name="title_pref_auto_test_after_update_subscription">Tes otomatis setelah memperbarui langganan</string>
++    <string name="summary_pref_auto_test_after_update_subscription">Tes otomatis bisa lama.</string>
++    <string name="title_pref_auto_remove_invalid_after_test">Hapus akun yang gagal setelah tes</string>
++    <string name="summary_pref_auto_remove_invalid_after_test">Akun yang terhapus tidak bisa dikembalikan.</string>
++    <string name="title_pref_auto_sort_after_test">Urutkan otomatis setelah tes</string>
++    <string name="summary_pref_auto_sort_after_test">Hasil tes bisa kurang tepat.</string>
++
++    <string name="title_mux_settings">Pengaturan Mux</string>
++    <string name="title_pref_mux_enabled">Nyalakan Mux</string>
++    <string name="summary_pref_mux_enabled">Bisa lebih cepat, tapi sambungan bisa kurang stabil</string>
+     <string name="title_pref_mux_concurrency">TCP connections (range -1 to 1024)</string>
+     <string name="title_pref_mux_xudp_concurrency">XUDP connections (range -1 to 1024)</string>
+     <string name="title_pref_mux_xudp_quic">Handling of QUIC in mux tunnel</string>
+@@ -223,90 +223,90 @@
+         <item>skip</item>
+     </string-array>
+ 
+-    <string name="title_pref_speed_enabled">Enable speed display</string>
+-    <string name="summary_pref_speed_enabled">Show current speeds in the notification.\nThe icon indicates whether proxy or direct traffic is dominant.</string>
++    <string name="title_pref_speed_enabled">Tampilkan kecepatan</string>
++    <string name="summary_pref_speed_enabled">Kecepatan tampil di notifikasi dan di layar utama. Kalau dimatikan, angka kecepatan di aplikasi ikut berhenti.</string>
+ 
+-    <string name="title_pref_sniffing_enabled">Enable Sniffing</string>
+-    <string name="summary_pref_sniffing_enabled">Detect destination domains from traffic (enabled by default).</string>
+-    <string name="title_pref_route_only_enabled">Enable routeOnly</string>
+-    <string name="summary_pref_route_only_enabled">Use the sniffed domain name for routing only, and keep the target address as the IP address.</string>
++    <string name="title_pref_sniffing_enabled">Nyalakan sniffing</string>
++    <string name="summary_pref_sniffing_enabled">Membaca nama situs dari lalu lintas (bawaan: nyala).</string>
++    <string name="title_pref_route_only_enabled">Nyalakan routeOnly</string>
++    <string name="summary_pref_route_only_enabled">Nama situs hasil sniffing hanya dipakai untuk menentukan jalur.</string>
+ 
+-    <string name="title_pref_local_dns_enabled">Enable local DNS</string>
+-    <string name="summary_pref_local_dns_enabled">DNS processed by core‘s DNS module (Recommended if you need routing bypassing LAN and mainland addresses)</string>
++    <string name="title_pref_local_dns_enabled">Nyalakan DNS lokal</string>
++    <string name="summary_pref_local_dns_enabled">DNS diproses oleh inti aplikasi.</string>
+ 
+-    <string name="title_pref_fake_dns_enabled">Enable FakeDNS</string>
+-    <string name="summary_pref_fake_dns_enabled">FakeDNS returns synthetic IP addresses for domain lookups (faster, but may not work with some apps).</string>
++    <string name="title_pref_fake_dns_enabled">Nyalakan FakeDNS</string>
++    <string name="summary_pref_fake_dns_enabled">Lebih cepat, tapi sebagian aplikasi bisa bermasalah.</string>
+ 
+-    <string name="title_pref_ipv6_enabled">Enable IPv6</string>
+-    <string name="summary_pref_ipv6_enabled">Add IPv6 address and routes to the VPN interface</string>
++    <string name="title_pref_ipv6_enabled">Nyalakan IPv6</string>
++    <string name="summary_pref_ipv6_enabled">Menambahkan alamat dan jalur IPv6 ke VPN</string>
+ 
+-    <string name="title_pref_prefer_ipv6">Prefer IPv6</string>
+-    <string name="summary_pref_prefer_ipv6">Prefer IPv6 addresses when resolving domain names</string>
++    <string name="title_pref_prefer_ipv6">Utamakan IPv6</string>
++    <string name="summary_pref_prefer_ipv6">Memilih alamat IPv6 lebih dulu</string>
+ 
+-    <string name="title_pref_remote_dns">Remote DNS (UDP/TCP/HTTPS/QUIC, optional)</string>
++    <string name="title_pref_remote_dns">DNS lewat VPN (boleh kosong)</string>
+     <string name="summary_pref_remote_dns" translatable="false">DNS</string>
+ 
+-    <string name="title_pref_vpn_dns">VPN DNS (IPv4/IPv6 only)</string>
+-    <string name="title_pref_vpn_bypass_lan">Bypass LAN in VPN mode</string>
++    <string name="title_pref_vpn_dns">DNS VPN (hanya IPv4/IPv6)</string>
++    <string name="title_pref_vpn_bypass_lan">Jaringan lokal tidak lewat VPN</string>
+ 
+-    <string name="title_pref_vpn_interface_address">VPN Interface Address</string>
++    <string name="title_pref_vpn_interface_address">Alamat antarmuka VPN</string>
+ 
+-    <string name="title_pref_vpn_mtu">VPN MTU (default 1500)</string>
++    <string name="title_pref_vpn_mtu">MTU VPN (bawaan 1500)</string>
+ 
+ 
+-    <string name="title_pref_domestic_dns">Direct DNS (optional)</string>
++    <string name="title_pref_domestic_dns">DNS langsung (boleh kosong)</string>
+     <string name="summary_pref_domestic_dns" translatable="false">DNS</string>
+ 
+-    <string name="title_pref_dns_validate_region">Validate Region</string>
+-    <string name="summary_pref_dns_validate_region">Check the region of local DNS results and fall back to remote DNS on mismatch.</string>
++    <string name="title_pref_dns_validate_region">Periksa wilayah DNS</string>
++    <string name="summary_pref_dns_validate_region">Kembali ke DNS lewat VPN kalau wilayahnya tidak cocok.</string>
+ 
+-    <string name="title_dns_parallel_query">DNS Parallel Query</string>
+-    <string name="summary_dns_parallel_query">Query multiple DNS servers in parallel and use the fastest response.</string>
+-    <string name="title_dns_serve_stale">DNS Serve Stale</string>
+-    <string name="summary_dns_serve_stale">When enabled, reduces DNS lookup waits; expired results are still used while the latest result is fetched.</string>
++    <string name="title_dns_parallel_query">Tanya beberapa DNS sekaligus</string>
++    <string name="summary_dns_parallel_query">Memakai jawaban yang paling cepat.</string>
++    <string name="title_dns_serve_stale">Pakai jawaban DNS lama</string>
++    <string name="summary_dns_serve_stale">Jawaban lama dipakai sambil mengambil yang baru.</string>
+ 
+-    <string name="title_pref_dns_hosts">DNS host mappings (format: domain:address,…)</string>
++    <string name="title_pref_dns_hosts">Daftar host DNS (format: domain:alamat,…)</string>
+     <string name="summary_pref_dns_hosts">domain:address,…</string>
+ 
+-    <string name="title_pref_delay_test_url">Real delay test URL</string>
++    <string name="title_pref_delay_test_url">Alamat untuk tes koneksi</string>
+     <string name="summary_pref_delay_test_url" translatable="false">URL</string>
+-    <string name="title_pref_real_ping_concurrency">Concurrent real-delay tests</string>
++    <string name="title_pref_real_ping_concurrency">Jumlah tes bersamaan</string>
+ 
+-    <string name="title_pref_ip_api_url">Current connection info test URL</string>
++    <string name="title_pref_ip_api_url">Alamat pemeriksa IP</string>
+     <string name="summary_pref_ip_api_url" translatable="false">URL</string>
+ 
+-    <string name="title_pref_proxy_sharing_enabled">Allow connections from the LAN</string>
+-    <string name="summary_pref_proxy_sharing_enabled">Other devices can connect to proxy by your IP address through local proxy. Only enable in trusted networks to avoid unauthorized connections</string>
+-    <string name="toast_warning_pref_proxysharing_short">Allow connections from the LAN. Make sure you are in a trusted network</string>
++    <string name="title_pref_proxy_sharing_enabled">Izinkan sambungan dari HP lain</string>
++    <string name="summary_pref_proxy_sharing_enabled">HP lain di jaringan yang sama bisa memakai VPN ini lewat proxy. Nyalakan hanya di jaringan yang kamu percaya.</string>
++    <string name="toast_warning_pref_proxysharing_short">Pastikan kamu di jaringan yang kamu percaya</string>
+ 
+-    <string name="title_pref_socks_port">Local proxy port</string>
+-    <string name="title_pref_enable_local_proxy">Enable local proxy</string>
+-    <string name="summary_pref_enable_local_proxy">When disabled, no SOCKS proxy is available, so subscription updates and similar actions cannot use the proxy</string>
++    <string name="title_pref_socks_port">Port proxy lokal</string>
++    <string name="title_pref_enable_local_proxy">Nyalakan proxy lokal</string>
++    <string name="summary_pref_enable_local_proxy">Kalau dimatikan, berbagi ke hotspot tidak bisa dipakai</string>
+     <string name="title_pref_socks_enable_udp" translatable="false">SOCKS5 UDP</string>
+-    <string name="summary_pref_socks_enable_udp">SOCKS5 authentication is not fully secure when using UDP.</string>
+-    <string name="summary_pref_socks_port">Local proxy port</string>
+-    <string name="title_pref_dynamic_socks_port">Enable dynamic local proxy port</string>
+-    <string name="summary_pref_dynamic_socks_port">Use a random local proxy port for each inbound</string>
+-    <string name="title_pref_socks_username">Local proxy username (optional)</string>
+-    <string name="summary_pref_socks_username">Username</string>
+-    <string name="title_pref_socks_password">Local proxy password (optional)</string>
+-    <string name="summary_pref_socks_password">Password</string>
++    <string name="summary_pref_socks_enable_udp">Kata sandi SOCKS5 kurang aman kalau memakai UDP.</string>
++    <string name="summary_pref_socks_port">Port proxy lokal</string>
++    <string name="title_pref_dynamic_socks_port">Port proxy lokal acak</string>
++    <string name="summary_pref_dynamic_socks_port">Memakai port yang berbeda setiap kali menyambung</string>
++    <string name="title_pref_socks_username">Nama pengguna proxy (boleh kosong)</string>
++    <string name="summary_pref_socks_username">Nama pengguna</string>
++    <string name="title_pref_socks_password">Kata sandi proxy (boleh kosong)</string>
++    <string name="summary_pref_socks_password">Kata sandi</string>
+ 
+-    <string name="title_pref_local_dns_port">Local DNS port</string>
+-    <string name="summary_pref_local_dns_port">Local DNS port</string>
++    <string name="title_pref_local_dns_port">Port DNS lokal</string>
++    <string name="summary_pref_local_dns_port">Port DNS lokal</string>
+ 
+-    <string name="title_pref_confirm_remove">Delete config confirmation</string>
+-    <string name="summary_pref_confirm_remove">Whether deleting a config requires a second confirmation by the user</string>
++    <string name="title_pref_confirm_remove">Tanya dulu sebelum menghapus</string>
++    <string name="summary_pref_confirm_remove">Berlaku di layar pengaturan lanjutan</string>
+ 
+ 
+-    <string name="title_pref_append_http_proxy">Add HTTP proxy to VPN</string>
+-    <string name="summary_pref_append_http_proxy">Allow browsers and supported apps to use the HTTP proxy directly instead of the virtual network interface (Android 10+).</string>
++    <string name="title_pref_append_http_proxy">Tambahkan proxy HTTP ke VPN</string>
++    <string name="summary_pref_append_http_proxy">Browser bisa langsung memakai proxy (Android 10 ke atas).</string>
+ 
+-    <string name="title_pref_double_column_display">Use two-column layout</string>
+-    <string name="summary_pref_double_column_display">Display the profile list in two columns to fit more content on screen.</string>
++    <string name="title_pref_double_column_display">Daftar dua kolom</string>
++    <string name="summary_pref_double_column_display">Hanya untuk tampilan TV</string>
+ 
+-    <string name="title_pref_group_all_display">Show an "All" group tab</string>
+-    <string name="summary_pref_group_all_display">Combine profiles from every subscription group in one tab.</string>
++    <string name="title_pref_group_all_display">Tampilkan grup Semua</string>
++    <string name="summary_pref_group_all_display">Hanya untuk tampilan TV</string>
+ 
+     <!-- AboutActivity -->
+     <string name="title_pref_feedback">Feedback</string>
 @@ -315,7 +315,7 @@
      <string name="toast_tg_app_not_found">Telegram app not found</string>
      <string name="title_privacy_policy">Privacy policy</string>
@@ -6984,26 +7228,93 @@ index 6187c63..ccb5319 100644
      <string name="title_source_code">Source code</string>
      <string name="title_oss_license">Open-source licenses</string>
      <string name="title_translators">Translators</string>
-@@ -331,8 +331,8 @@
-     <string name="title_outbound_domain_resolve_method">Outbound domain resolution</string>
+@@ -323,29 +323,29 @@
+ 
+     <string name="title_pref_promotion">Promotion</string>
+ 
+-    <string name="title_pref_auto_update_subscription">Automatically update subscriptions</string>
+-    <string name="summary_pref_auto_update_subscription">Update your subscriptions automatically at set intervals in the background. Depending on the device, this feature may not always work</string>
+-    <string name="title_pref_auto_update_interval">Automatic update interval (minutes; minimum 15)</string>
++    <string name="title_pref_auto_update_subscription">Perbarui langganan otomatis</string>
++    <string name="summary_pref_auto_update_subscription">Berjalan di latar belakang. Di sebagian HP bisa tertunda.</string>
++    <string name="title_pref_auto_update_interval">Jarak pembaruan (menit, paling cepat 15)</string>
+ 
+-    <string name="title_core_loglevel">Log Level</string>
+-    <string name="title_outbound_domain_resolve_method">Outbound domain resolution</string>
++    <string name="title_core_loglevel">Tingkat catatan</string>
++    <string name="title_outbound_domain_resolve_method">Cara mencari alamat server</string>
      <string name="title_mode">Mode</string>
-     <string name="title_mode_help">Click me for more help</string>
+-    <string name="title_mode_help">Click me for more help</string>
 -    <string name="title_language">Language</string>
 -    <string name="title_ui_settings">UI settings</string>
+-    <string name="title_pref_ui_mode_night">UI mode settings</string>
+-    <string name="title_pref_dynamic_color">Enable dynamic color</string>
+-    <string name="summary_pref_dynamic_color">Only works on Android 12+ devices</string>
+-    <string name="title_pref_use_hev_tunnel">Use Hev TUN</string>
+-    <string name="summary_pref_use_hev_tunnel">When enabled, TUN will use hev-socks5-tunnel; otherwise, it will use xray-core.</string>
+-    <string name="title_pref_hev_tunnel_loglevel">Hev TUN log level</string>
+-    <string name="title_pref_hev_tunnel_rw_timeout">Hev TUN read/write timeout (seconds; TCP/UDP defaults: 300/60)</string>
+-    <string name="title_mode_settings">Mode Settings</string>
+-    <string name="title_root_mode_enabled">Enable root mode (root users)</string>
+-    <string name="summary_root_mode_enabled">Use root access for low-level transparent proxying. Root mode handles network traffic directly instead of using the Android VPN service. Standard mode, per-app routing, and VPN-related settings do not apply while root mode is enabled.</string>
+-    <string name="toast_root_required">Root access is required for this feature</string>
+-    <string name="title_root_lan_sharing">Share VPN with LAN / tethered devices (root users)</string>
+-    <string name="summary_root_lan_sharing">Route traffic from Wi-Fi hotspot and USB-tethered devices through the VPN.</string>
++    <string name="title_mode_help">Penjelasan</string>
 +    <string name="title_language">Bahasa</string>
 +    <string name="title_ui_settings">Tampilan</string>
-     <string name="title_pref_ui_mode_night">UI mode settings</string>
-     <string name="title_pref_dynamic_color">Enable dynamic color</string>
-     <string name="summary_pref_dynamic_color">Only works on Android 12+ devices</string>
-@@ -357,7 +357,7 @@
++    <string name="title_pref_ui_mode_night">Tema terang atau gelap</string>
++    <string name="title_pref_dynamic_color">Ikuti warna wallpaper</string>
++    <string name="summary_pref_dynamic_color">Hanya Android 12 ke atas</string>
++    <string name="title_pref_use_hev_tunnel">Pakai Hev TUN</string>
++    <string name="summary_pref_use_hev_tunnel">Mesin terowongan pengganti. Biarkan seperti bawaan kalau VPN lancar.</string>
++    <string name="title_pref_hev_tunnel_loglevel">Tingkat catatan Hev TUN</string>
++    <string name="title_pref_hev_tunnel_rw_timeout">Batas waktu Hev TUN (detik)</string>
++    <string name="title_mode_settings">Pengaturan mode</string>
++    <string name="title_root_mode_enabled">Mode root (khusus HP root)</string>
++    <string name="summary_root_mode_enabled">Lalu lintas diatur langsung dengan akses root, bukan lewat VPN Android.</string>
++    <string name="toast_root_required">Fitur ini butuh akses root</string>
++    <string name="title_root_lan_sharing">Bagikan VPN ke hotspot (khusus HP root)</string>
++    <string name="summary_root_lan_sharing">HP di hotspot dan USB ikut lewat VPN tanpa setelan proxy.</string>
+ 
+     <string name="title_logcat" translatable="false">Logcat</string>
+     <string name="logcat_copy">Copy</string>
+@@ -357,25 +357,25 @@
      <string name="title_del_duplicate_config">Delete duplicate configs</string>
      <string name="title_del_invalid_config">Delete invalid configs</string>
      <string name="title_export_all">Export configs to clipboard</string>
 -    <string name="title_sub_setting">Subscriptions</string>
+-    <string name="action_add_subscription">Add subscription</string>
+-    <string name="action_share">Share</string>
+-    <string name="action_update_subscriptions">Update subscriptions</string>
+-    <string name="sub_setting_remarks">Remarks</string>
+-    <string name="sub_setting_url">Optional URL</string>
 +    <string name="title_sub_setting">Langganan</string>
-     <string name="action_add_subscription">Add subscription</string>
-     <string name="action_share">Share</string>
-     <string name="action_update_subscriptions">Update subscriptions</string>
++    <string name="action_add_subscription">Tambah langganan</string>
++    <string name="action_share">Bagikan</string>
++    <string name="action_update_subscriptions">Perbarui langganan</string>
++    <string name="sub_setting_remarks">Nama</string>
++    <string name="sub_setting_url">Alamat langganan</string>
+     <string name="sub_setting_user_agent" translatable="false">User Agent</string>
+     <string name="sub_setting_request_headers">Request Headers (JSON format)</string>
+     <string name="sub_setting_filter">Remarks filter (regular expression)</string>
+-    <string name="sub_setting_enable">Enable update</string>
+-    <string name="sub_auto_update">Enable automatic update</string>
+-    <string name="sub_allow_insecure_url">Allow insecure HTTP address</string>
++    <string name="sub_setting_enable">Boleh diperbarui</string>
++    <string name="sub_auto_update">Perbarui otomatis</string>
++    <string name="sub_allow_insecure_url">Izinkan alamat HTTP yang tidak aman</string>
+     <string name="sub_setting_pre_profile">Entry proxy</string>
+     <string name="sub_setting_next_profile">Exit proxy</string>
+     <string name="sub_setting_pre_profile_tip">Make sure the config remarks exist and are unique</string>
+     <string name="sub_setting_entry_proxy_tip">The selected proxy is added before every profile in this subscription as the entry link in the proxy chain for that profile.</string>
+     <string name="sub_setting_exit_proxy_tip">The selected proxy is added after every profile in this subscription as the exit link in the proxy chain for that profile.</string>
+     <string name="toast_invalid_update_interval">Invalid update interval. Minimum is 15 minutes.</string>
+-    <string name="title_sub_update">Update subscription</string>
++    <string name="title_sub_update">Perbarui langganan</string>
+     <string name="title_sub_update_more">Update subscription (More)</string>
+     <string name="title_ping_all_server">Test TCP delays (TCPing)</string>
+     <string name="title_real_ping_all_server">Test real delays</string>
 @@ -386,7 +386,7 @@
      <string name="summary_scan_qrcode">Tap the screen to open the camera and scan</string>
      <string name="title_del_duplicate_config_count">Delete %d duplicate configs</string>
@@ -7043,6 +7354,19 @@ index 6187c63..ccb5319 100644
      <string name="title_fragment_settings">Fragment Settings</string>
      <string name="title_pref_fragment_packets">Fragment Packets</string>
      <string name="title_pref_fragment_length">Fragment Length (min-max)</string>
+@@ -520,9 +520,9 @@
+     </string-array>
+ 
+     <string-array name="ui_mode_night">
+-        <item>Follow system</item>
+-        <item>Light</item>
+-        <item>Dark</item>
++        <item>Ikuti HP</item>
++        <item>Terang</item>
++        <item>Gelap</item>
+     </string-array>
+ 
+     <string name="routing_preset_china_whitelist">China Whitelist</string>
 @@ -594,7 +594,7 @@
      <string name="subscription_update_progress">Testing %2$s: %1$s</string>
      <string name="tasker_blurb_start">Start %1$s</string>

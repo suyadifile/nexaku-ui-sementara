@@ -51,6 +51,7 @@ ketuk("Ketuk untuk tes koneksi", wajib=False); ok("tes koneksi", tunggu(lambda: 
 sh("input swipe 500 1700 500 500 300"); time.sleep(2); t = layar(); foto("7-bawah"); ok("kecepatan dan hotspot tampil", "Unggah" in t and "Bagikan ke hotspot" in t, t); sh("input swipe 500 500 500 1700 300"); time.sleep(1)
 sh("input keyevent HOME"); time.sleep(5); sh(buka); time.sleep(4); t = layar(); ok("tetap tersambung setelah ditutup", "Tersambung" in t, t); m = re.search(r"(\d\d):(\d\d):(\d\d)", t); ok("lama sambungan tidak mengulang", m and int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]) >= 15, t)
 sh("cmd statusbar expand-notifications"); time.sleep(3); foto("8-notifikasi"); t = layar(); ok("notifikasi", "Nexaku" in t and not re.search("suyadi|v2rayng", t, re.I), t); sh("cmd statusbar collapse"); time.sleep(2)
+ketuk("Kelola"); ketuk("Hapus"); n = len([x for x in pohon().iter("node") if x.get("text") == "Hapus"]); ketuk("Hapus", n - 1); time.sleep(3); t = layar(); ok("akun yang sedang tersambung tidak terhapus", "Nexaku-Budi-1" in t, t); ketuk("Kembali")
 ketuk("STOP"); ok("terputus", tunggu(lambda: "Belum tersambung" in layar(), 20), layar())
 ketuk("Menu"); foto("9-menu"); ketuk("Pengaturan"); time.sleep(3); foto("10-pengaturan"); sh("input keyevent BACK"); time.sleep(2)
 adb("shell", f"am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'halo ini bukan config' -n {A}/com.v2ray.ang.ui.UrlSchemeActivity"); time.sleep(4); t = layar(); ok("teks sembarangan tidak merusak", "START" in t and "Nexaku-Budi-1" in t, t)

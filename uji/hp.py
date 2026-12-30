@@ -69,6 +69,9 @@ def cari(teks, ke=0):
         if len([x for x in layar().split("\n") if x == teks]) > ke: return ketuk(teks, ke)
         sh("input swipe 500 1400 500 800 500"); time.sleep(1.5)
     ok("tombol " + teks, False, layar()); return False
+def cari_ada(teks):
+    if teks in layar(): return True
+    sh("input swipe 500 1400 500 900 500"); return False
 def ketik(label, isi): ketuk(label); sh(f"input text '{isi}'"); time.sleep(1)
 def tutupketik():
     if "mInputShown=true" in sh("dumpsys input_method"): sh("input keyevent BACK"); time.sleep(1.5)
@@ -78,11 +81,17 @@ n = [x for x in pohon().iter("node") if "EditText" in x.get("class", "")]; a, b,
 ok("masuk member", tunggu(lambda: "Akun VPN saya" in layar() and "Rp25.000" in layar(), 25), layar()); time.sleep(4); t = layar(); foto("22-akun"); ok("akun dan sisa hari", "Nexaku-Ani-1" in t and "Sisa 4 hari" in t and "Sudah habis" in t and "Akun saya" in t, t)
 cari("Sambungkan"); ok("sambungkan dari akun member", tunggu(lambda: "Tersambung" in layar() and "STOP" in layar(), 40), layar()); t = layar(); foto("23-sambung"); ok("config member dipakai", "Nexaku-Ani-1" in t and "sisa 4 hari" in t, t)
 ketuk("Akun saya"); time.sleep(2); cari("Perpanjang"); ok("harga perpanjang", tunggu(lambda: "Rp6.300" in layar(), 20), layar()); foto("24-panjang"); cari("Bayar dari saldo"); ok("perpanjang", tunggu(lambda: "ditambah 30 hari" in layar(), 20), layar()); t = layar(); ok("sisa hari dan saldo berubah", "Sisa 34 hari" in t and "Rp18.700" in t, t)
-cari("Beli akun baru"); tunggu(lambda: "Mau berapa hari?" in layar(), 20); foto("25-beli"); cari("2 HP"); time.sleep(1); cari("Bayar dari saldo"); ok("PIN diminta", tunggu(lambda: "Masukkan PIN" in layar(), 15), layar()); ketik("PIN 6 angka", "123456"); foto("26-pin"); tutupketik(); ketuk("Lanjut"); ok("beli akun", tunggu(lambda: "sudah jadi" in layar(), 20), layar()); t = layar(); ok("harga 2 HP dipotong", "Rp9.880" in t, t)
+cari("Beli akun VPN"); tunggu(lambda: "Mau berapa hari?" in layar(), 20); foto("25-beli"); cari("2 HP"); time.sleep(1); cari("Bayar dari saldo"); ok("PIN diminta", tunggu(lambda: "Masukkan PIN" in layar(), 15), layar()); ketik("PIN 6 angka", "123456"); foto("26-pin"); tutupketik(); ketuk("Lanjut"); ok("beli akun", tunggu(lambda: "sudah jadi" in layar(), 20), layar()); t = layar(); ok("harga 2 HP dipotong", "Rp9.880" in t, t)
 sh("input swipe 500 800 500 1500 300"); ketuk("Isi saldo"); tunggu(lambda: "Mau isi berapa?" in layar(), 15); foto("27-isi"); cari("Tampilkan QRIS"); ok("QRIS tampil", tunggu(lambda: "Rp20.537" in layar(), 15), layar()); foto("28-qris"); cari("Simpan gambar QRIS"); time.sleep(3); foto("29-simpan")
 if int(sh("getprop ro.build.version.sdk")) >= 29: ok("QRIS tersimpan di galeri", "QRIS-Nexaku-20537" in sh("ls /sdcard/Pictures/Nexaku"), layar())
 else: sh("input keyevent BACK"); time.sleep(2)
 ok("saldo masuk sendiri", tunggu(lambda: "Saldo masuk Rp20.537" in layar(), 60), layar())
+cari("Beli paket data"); tunggu(lambda: "Nomor HP yang diisi" in layar(), 15); ketik("Nomor HP yang diisi", "081234567890"); tutupketik(); t = layar(); foto("35-data"); ok("paket sesuai kartu", "Kartu Telkomsel" in t and "Rp14.500" in t and "Sedang tutup" in t and "XL Data" not in t and "Telkomsel 5.000" not in t, t)
+ketuk("Telkomsel Data 22 GB 7 Hari"); cari("Bayar dari saldo"); t = layar(); foto("36-yakin"); ok("tanya nomor dulu", "Nomornya sudah benar?" in t and "081234567890" in t, t); ketuk("Bayar"); ok("PIN paket data", tunggu(lambda: "Masukkan PIN" in layar(), 15), layar()); ketik("PIN 6 angka", "123456"); tutupketik(); ketuk("Lanjut"); ok("paket data diproses", tunggu(lambda: "sedang diproses" in layar(), 20), layar()); foto("37-diproses")
+ok("status berubah sendiri", tunggu(lambda: cari_ada("Berhasil"), 60), layar()); sh("input swipe 500 700 500 1700 300"); ketuk("Kembali")
+sh("input swipe 500 700 500 1700 300"); cari("Edit"); ok("edit membuka config", tunggu(lambda: "10.0.2.2" in layar() and "18080" in layar(), 20), layar()); foto("38-edit"); sh("input keyevent BACK"); time.sleep(2)
+if "Akun VPN saya" not in layar(): sh("input keyevent BACK"); time.sleep(2)
+t = layar(); foto("39-tombol"); ok("kembali dari edit", "Akun VPN saya" in t, t)
 cari("Riwayat saldo"); ok("riwayat", tunggu(lambda: "Perpanjang VPN" in layar() and "-Rp6.300" in layar(), 15), layar()); foto("30-riwayat"); ketuk("Kembali"); cari("Bantuan"); time.sleep(1); foto("31-bantuan"); ketuk("Kembali")
 cari("Keluar"); time.sleep(1); t = layar(); ok("tanya sebelum keluar", "Keluar dari akun member?" in t, t); n = len([x for x in layar().split("\n") if x == "Keluar"]); ketuk("Keluar", n - 1); ok("keluar", tunggu(lambda: "Masuk member" in layar(), 25), layar())
 ketuk("VPN"); time.sleep(2); t = layar(); foto("32-keluar"); ok("config member ikut hilang, tempelan tetap", "Nexaku-Ani" not in t and "Nexaku-Budi-1" in t and "Belum tersambung" in t, t)

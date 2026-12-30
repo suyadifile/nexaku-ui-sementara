@@ -265,14 +265,15 @@ index 0000000..23916c2
 +}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Member.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Member.kt
 new file mode 100644
-index 0000000..b27ee2e
+index 0000000..c4ae917
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Member.kt
-@@ -0,0 +1,312 @@
+@@ -0,0 +1,339 @@
 +package com.v2ray.ang.nexaku
 +
 +import android.content.Context
 +import android.os.Build
++import com.v2ray.ang.dto.entities.ProfileItem
 +import com.v2ray.ang.handler.AngConfigManager
 +import com.v2ray.ang.handler.MmkvManager
 +import kotlinx.coroutines.Dispatchers
@@ -312,6 +313,9 @@ index 0000000..b27ee2e
 +}
 +data class Tagihan(val id: String, val jumlah: Long, val habis: Long, val bolehLapor: Long, val gambar: ByteArray?)
 +data class IsiSaldo(val min: Long, val tagihan: Tagihan?)
++data class PaketData(val sku: String, val nama: String, val merek: String, val ket: String, val harga: Long, val buka: Boolean)
++data class PesananData(val nama: String, val nomor: String, val status: String, val kapan: Long, val harga: Long, val pesan: String)
++data class TokoData(val buka: Boolean, val paket: List<PaketData>, val pesanan: List<PesananData>)
 +data class KeadaanMember(val masuk: Boolean = false, val nama: String = "", val saldo: Long = 0, val akun: List<AkunMember> = emptyList())
 +
 +/**
@@ -497,6 +501,23 @@ index 0000000..b27ee2e
 +    }
 +    suspend fun perpanjang(id: String, hari: Int, pin: String?) { minta("POST", "/v1/member/accounts/$id/renew", isi("duration_days" to hari), pin) }
 +
++    // ---- paket data
++
++    suspend fun tokoData(): TokoData = baca {
++        val d = JSONObject(minta("GET", "/v1/member/ppob"))
++        val paket = d.getJSONArray("products").daftar().filter { it.optString("kind") == "data" }.map {
++            PaketData(it.getString("sku"), it.getString("name"), it.optString("brand"), it.optString("description"), it.getLong("price_idr"), it.optBoolean("open"))
++        }
++        val nama = paket.map { it.nama }.toSet()
++        TokoData(d.optBoolean("enabled"), paket.sortedBy { it.harga }, d.getJSONArray("orders").daftar().map(::pesananDari).filter { it.nama in nama }.take(5))
++    }
++    private fun pesananDari(o: JSONObject) = PesananData(o.optString("name"), o.optString("customer_no"), o.optString("status"), waktu(o.optString("created_at")), o.optLong("price_idr"), o.optString("message"))
++
++    /** [kunci] sama untuk pesanan yang sama, jadi mengulang setelah sambungan putus tidak membayar dua kali. */
++    suspend fun beliData(p: PaketData, nomor: String, kunci: String, lagi: Boolean, pin: String?): PesananData = baca {
++        pesananDari(JSONObject(minta("POST", "/v1/member/ppob/orders", isi("sku" to p.sku, "customer_no" to nomor, "expected_price_idr" to p.harga, "request_key" to kunci, "again" to lagi), pin)))
++    }
++
 +    // ---- isi saldo
 +
 +    private fun tagihanDari(q: JSONObject): Tagihan {
@@ -557,6 +578,12 @@ index 0000000..b27ee2e
 +        }
 +    }
 +
++    /** Config akun ini untuk diedit di HP. Hasil edit dipakai terus sampai config-nya dihapus dari HP. */
++    suspend fun untukEdit(id: String): Pair<String, ProfileItem> {
++        val guid = siapkan(id)
++        return guid to (withContext(Dispatchers.IO) { MmkvManager.decodeServerConfig(guid) } ?: throw Gagal(500, "Config akun ini tidak terbaca."))
++    }
++
 +    /** Memasukkan akun aktif yang belum pernah dimasukkan. Yang sudah dihapus pelanggan dari HP tidak dimasukkan lagi. */
 +    suspend fun sinkron() = antre.withLock {
 +        withContext(Dispatchers.IO + NonCancellable) {
@@ -583,10 +610,10 @@ index 0000000..b27ee2e
 +}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt
 new file mode 100644
-index 0000000..2f6f88b
+index 0000000..e8a6874
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt
-@@ -0,0 +1,557 @@
+@@ -0,0 +1,671 @@
 +package com.v2ray.ang.nexaku
 +
 +import android.content.ContentValues
@@ -652,6 +679,7 @@ index 0000000..2f6f88b
 +import androidx.lifecycle.compose.collectAsStateWithLifecycle
 +import androidx.lifecycle.repeatOnLifecycle
 +import com.v2ray.ang.BuildConfig
++import com.v2ray.ang.dto.entities.ProfileItem
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.delay
 +import kotlinx.coroutines.launch
@@ -661,6 +689,7 @@ index 0000000..2f6f88b
 +import java.text.SimpleDateFormat
 +import java.util.Date
 +import java.util.Locale
++import java.util.UUID
 +
 +internal fun rupiah(n: Long): String = (if (n < 0) "-Rp" else "Rp") + String.format(Locale.GERMANY, "%,d", kotlin.math.abs(n))
 +private val Hijau = Color(0xFF0B6B53)
@@ -695,7 +724,7 @@ index 0000000..2f6f88b
 +
 +/** Tab member: masuk, akun VPN, beli, perpanjang, dan isi saldo. */
 +@Composable
-+internal fun MemberLayar(w: Warna, dipilih: String?, jalan: Boolean, onSambung: (String) -> Unit, onSegarkan: () -> Unit, onKeluar: suspend () -> Unit, onKeVpn: () -> Unit) {
++internal fun MemberLayar(w: Warna, dipilih: String?, jalan: Boolean, onSambung: (String) -> Unit, onEdit: (String, ProfileItem) -> Unit, onSegarkan: () -> Unit, onKeluar: suspend () -> Unit, onKeVpn: () -> Unit) {
 +    val m by Member.keadaan.collectAsStateWithLifecycle()
 +    val scope = rememberCoroutineScope()
 +    val kerja = remember { Kerja { blok -> scope.launch { blok() } } }
@@ -730,7 +759,7 @@ index 0000000..2f6f88b
 +            TextButton(onClick = { if (!kerja.sibuk) ke("") }) { Text("Kembali", color = w.aksen, fontSize = 16.sp) }
 +            Text(
 +                when (kini) {
-+                    "beli" -> "Beli akun baru"; "panjang" -> "Perpanjang"; "isi" -> "Isi saldo"; "riwayat" -> "Riwayat saldo"; "bantuan" -> "Bantuan"
++                    "beli" -> "Beli akun VPN"; "data" -> "Beli paket data"; "panjang" -> "Perpanjang"; "isi" -> "Isi saldo"; "riwayat" -> "Riwayat saldo"; "bantuan" -> "Bantuan"
 +                    "daftar", "kodeDaftar" -> "Daftar member"; "dua" -> "Verifikasi 2 langkah"; else -> "Lupa password"
 +                }, color = w.teks, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(end = 16.dp), textAlign = TextAlign.Center,
 +            )
@@ -742,9 +771,10 @@ index 0000000..2f6f88b
 +            pesan?.let { Kabar(w, it, false) }
 +            kerja.galat?.let { Kabar(w, it, true) }
 +            when (kini) {
-+                "akun" -> AkunSaya(w, m, kerja, dipilih, jalan, onSambung, { ke(it) }, { pilihan = it; ke("panjang") }, { tanyaKeluar = true })
++                "akun" -> AkunSaya(w, m, kerja, dipilih, jalan, onSambung, onEdit, { ke(it) }, { pilihan = it; ke("panjang") }, { tanyaKeluar = true })
 +                "beli" -> Beli(w, m, null, kerja, { ke("isi") }) { ke(""); pesan = it }
 +                "panjang" -> m.akun.firstOrNull { it.id == pilihan }?.let { a -> Beli(w, m, a, kerja, { ke("isi") }) { ke(""); pesan = it } }
++                "data" -> Data(w, m, kerja, { ke("isi") }) { ke("data"); pesan = it }
 +                "isi" -> Isi(w, m, kerja) { ke(""); pesan = it }
 +                "riwayat" -> Riwayat(w, kerja)
 +                "bantuan" -> Bantuan(w)
@@ -884,7 +914,7 @@ index 0000000..2f6f88b
 +}
 +
 +@Composable
-+private fun AkunSaya(w: Warna, m: KeadaanMember, kerja: Kerja, dipilih: String?, jalan: Boolean, onSambung: (String) -> Unit, ke: (String) -> Unit, onPanjang: (String) -> Unit, onKeluar: () -> Unit) {
++private fun AkunSaya(w: Warna, m: KeadaanMember, kerja: Kerja, dipilih: String?, jalan: Boolean, onSambung: (String) -> Unit, onEdit: (String, ProfileItem) -> Unit, ke: (String) -> Unit, onPanjang: (String) -> Unit, onKeluar: () -> Unit) {
 +    var menyambung by remember { mutableStateOf("") }
 +    if (m.nama.isNotEmpty()) Text("Halo, ${m.nama}", color = w.teks, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
 +    Row(
@@ -917,14 +947,18 @@ index 0000000..2f6f88b
 +                )
 +            }
 +            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-+                if (a.aktif) Tombol(if (dipakai) "Tersambung" else if (kerja.sibuk && menyambung == a.id) "Sebentar..." else "Sambungkan", Modifier.weight(1f)) {
++                if (a.aktif) Tombol(if (dipakai) "Tersambung" else if (kerja.sibuk && menyambung == a.id) "Sebentar..." else "Sambungkan", Modifier.weight(1.2f), true) {
 +                    if (!dipakai) kerja.mulai { menyambung = a.id; onSambung(Member.siapkan(a.id)) }
 +                }
-+                if (a.bisaPanjang && a.status != "suspended") Kedua(w, "Perpanjang", Modifier.weight(1f)) { if (!kerja.sibuk) onPanjang(a.id) }
++                if (a.aktif) Kedua(w, "Edit", Modifier.weight(.7f), rapat = true) { kerja.mulai { menyambung = ""; Member.untukEdit(a.id).let { (guid, isi) -> onEdit(guid, isi) } } }
++                if (a.bisaPanjang && a.status != "suspended") Kedua(w, "Perpanjang", Modifier.weight(1.15f), rapat = true) { if (!kerja.sibuk) onPanjang(a.id) }
 +            }
 +        }
 +    }
-+    Kedua(w, "Beli akun baru", Modifier.fillMaxWidth()) { ke("beli") }
++    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++        Kedua(w, "Beli akun VPN", Modifier.weight(1f)) { ke("beli") }
++        Kedua(w, "Beli paket data", Modifier.weight(1f)) { ke("data") }
++    }
 +    Kartu(w) {
 +        Baris(w, "Riwayat saldo") { ke("riwayat") }
 +        Baris(w, "Bantuan") { ke("bantuan") }
@@ -938,10 +972,10 @@ index 0000000..2f6f88b
 +) { Text(teks, color = warna, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
 +
 +@Composable
-+internal fun Tombol(teks: String, modifier: Modifier, onClick: () -> Unit) = Box(
-+    modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(Biru)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
++internal fun Tombol(teks: String, modifier: Modifier, rapat: Boolean = false, onClick: () -> Unit) = Box(
++    modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(Biru)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = if (rapat) 4.dp else 10.dp, vertical = 10.dp),
 +    contentAlignment = Alignment.Center,
-+) { Text(teks, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center) }
++) { Text(teks, color = Color.White, fontSize = if (rapat) 14.sp else 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center) }
 +
 +@Composable
 +private fun Petak(w: Warna, atas: String, bawah: String?, pilih: Boolean, modifier: Modifier, onClick: () -> Unit) = Column(
@@ -1007,6 +1041,112 @@ index 0000000..2f6f88b
 +            selesai(if (lama == null) "$nama sudah jadi. Tekan Sambungkan." else "${lama.nama} ditambah $hari hari.")
 +        }
 +    }
++}
++
++private val AWALAN = listOf(
++    "TELKOMSEL" to Regex("^08(1[123]|2[123]|5[123]).*"), "INDOSAT" to Regex("^08(1[456]|5[5678]).*"), "XL" to Regex("^08(1[789]|59|7[789]).*"),
++    "AXIS" to Regex("^083[1238].*"), "TRI" to Regex("^089[5-9].*"), "SMARTFREN" to Regex("^088.*"),
++)
++private fun sebut(merek: String) = if (merek == "XL") merek else merek.lowercase().replaceFirstChar { it.uppercase() }
++
++/** Paket data untuk nomor HP mana pun, dibayar dari saldo member. */
++@Composable
++private fun Data(w: Warna, m: KeadaanMember, kerja: Kerja, onIsi: () -> Unit, kabar: (String) -> Unit) {
++    val fokus = LocalFocusManager.current
++    var toko by remember { mutableStateOf<TokoData?>(null) }
++    var nomor by rememberSaveable { mutableStateOf("") }
++    var sku by rememberSaveable { mutableStateOf("") }
++    var kunci by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
++    var yakin by remember { mutableStateOf<String?>(null) } // null = tertutup, "" = tanya pertama, isi = tanya beli lagi
++    LaunchedEffect(Unit) { kerja.mulai { toko = Member.tokoData() } }
++    val t = toko ?: run { if (kerja.galat == null) Text("Memuat paket data...", color = w.redup, fontSize = 15.sp); return }
++    val menunggu = t.pesanan.any { it.status != "success" && it.status != "failed" }
++    LaunchedEffect(menunggu) { while (menunggu) { delay(8_000); try { toko = Member.tokoData(); Member.saldo() } catch (_: Gagal) { } } }
++    if (!t.buka || t.paket.isEmpty()) { Kabar(w, "Paket data sedang tidak tersedia. Coba lagi nanti.", true); return }
++
++    val no = nomor.replace(Regex("^62(?=8)"), "0")
++    val merek = AWALAN.firstOrNull { it.second.matches(no) }?.first
++    val sah = Regex("^08\\d{8,11}$").matches(no)
++    val cocok = t.paket.filter { p -> p.merek.uppercase().replace("THREE", "TRI").filter { it in 'A'..'Z' } == merek }
++    val pilih = cocok.firstOrNull { it.sku == sku && it.buka }
++
++    fun bayar(p: PaketData, lagi: Boolean) = kerja.bayar { pin ->
++        val o = try { Member.beliData(p, no, kunci, lagi, pin) } catch (e: Gagal) {
++            if (e.status == 0) throw Gagal(0, "Sambungan terputus. Tekan Bayar dari saldo sekali lagi. Pesanan yang sama tidak akan terbayar dua kali.")
++            if (e.status == 409 && e.pesan.endsWith("Beli lagi?")) { yakin = e.pesan; return@bayar }
++            if (!e.butuhPin) kunci = UUID.randomUUID().toString()
++            throw e
++        }
++        kunci = UUID.randomUUID().toString()
++        sku = ""
++        try { Member.saldo(); toko = Member.tokoData() } catch (_: Gagal) { }
++        if (o.status == "failed") kerja.galat = o.pesan.ifBlank { "Pesanan gagal. Saldo sudah kembali." }
++        else kabar(if (o.status == "success") "${o.nama} ke ${o.nomor} berhasil." else "${o.nama} ke ${o.nomor} sedang diproses. Kalau gagal, saldo kembali sendiri.")
++    }
++
++    Kartu(w) {
++        Kotak(w, "Nomor HP yang diisi", nomor, KeyboardType.Phone) { x -> nomor = x.filter(Char::isDigit).take(14); kunci = UUID.randomUUID().toString() }
++        Text(
++            if (merek != null) "Kartu ${sebut(merek)}" else if (no.length >= 4) "Kartu ini belum dikenal. Periksa nomornya." else "Paket muncul setelah nomornya diisi.",
++            color = if (merek == null && no.length >= 4) w.bahaya else w.redup, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp),
++        )
++    }
++    if (merek != null) {
++        if (cocok.isEmpty()) Kartu(w) { Text("Belum ada paket data untuk ${sebut(merek)}.", color = w.redup, fontSize = 15.sp) }
++        else Kartu(w) {
++            Text("Pilih paket", color = w.teks, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
++            Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
++                cocok.forEach { p ->
++                    val ini = p == pilih
++                    Column(
++                        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(if (ini) w.lembut else w.kotak)
++                            .border(if (ini) 2.dp else 1.dp, if (ini) w.aksen else w.redup.copy(alpha = .35f), RoundedCornerShape(20.dp))
++                            .clickable(enabled = p.buka, role = Role.RadioButton) { fokus.clearFocus(); sku = p.sku; kunci = UUID.randomUUID().toString() }.padding(horizontal = 16.dp, vertical = 12.dp),
++                    ) {
++                        Text(p.nama, color = if (p.buka) w.teks else w.redup, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
++                        if (p.ket.isNotBlank() && p.ket != p.nama) Text(p.ket, color = w.redup, fontSize = 14.sp)
++                        Text(if (p.buka) rupiah(p.harga) else "Sedang tutup", color = if (p.buka) w.aksen else w.redup, fontSize = 16.sp, fontWeight = FontWeight.Bold)
++                    }
++                }
++            }
++        }
++    }
++    if (pilih != null) {
++        val kurang = pilih.harga - m.saldo
++        Kartu(w) {
++            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                Nilai(w, "Saldo sekarang", rupiah(m.saldo))
++                Nilai(w, "Harga", rupiah(pilih.harga))
++                if (kurang > 0) Nilai(w, "Saldo kurang", rupiah(kurang), w.bahaya) else Nilai(w, "Sisa saldo", rupiah(-kurang), w.teks)
++            }
++        }
++        Utama(if (kerja.sibuk) "Sebentar..." else if (kurang > 0) "Isi saldo dulu" else "Bayar dari saldo") {
++            fokus.clearFocus()
++            if (kerja.sibuk) Unit else if (kurang > 0) onIsi() else if (!sah) kerja.galat = "Nomor HP belum lengkap." else yakin = ""
++        }
++    }
++    if (t.pesanan.isNotEmpty()) Kartu(w) {
++        Text("Pembelian terakhir", color = w.teks, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
++        t.pesanan.forEach { o ->
++            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
++                Column(Modifier.weight(1f)) {
++                    Text(o.nama, color = w.teks, fontSize = 15.sp, fontWeight = FontWeight.Medium)
++                    Text(o.nomor, color = w.redup, fontSize = 14.sp)
++                }
++                Text(
++                    when (o.status) { "success" -> "Berhasil"; "failed" -> "Gagal"; else -> "Diproses" },
++                    color = when (o.status) { "success" -> hijau(w); "failed" -> w.bahaya; else -> w.redup }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp),
++                )
++            }
++        }
++    }
++    if (yakin != null && pilih != null) AlertDialog(
++        onDismissRequest = { yakin = null }, containerColor = w.kotak, titleContentColor = w.teks, textContentColor = w.redup,
++        title = { Text(if (yakin == "") "Nomornya sudah benar?" else "Beli lagi?") },
++        text = { Text(if (yakin == "") "$no\n${pilih.nama}\n${rupiah(pilih.harga)}\n\nPaket yang sudah masuk tidak bisa dibatalkan." else yakin.orEmpty()) },
++        confirmButton = { TextButton(onClick = { val lagi = yakin != ""; yakin = null; bayar(pilih, lagi) }) { Text(if (yakin == "") "Bayar" else "Beli lagi", color = w.aksen) } },
++        dismissButton = { TextButton(onClick = { yakin = null }) { Text("Batal", color = w.aksen) } },
++    )
 +}
 +
 +@Composable
@@ -1114,7 +1254,7 @@ index 0000000..2f6f88b
 +                    Text(
 +                        when (c.jenis) {
 +                            "vpn_purchase" -> "Beli VPN"; "vpn_renewal" -> "Perpanjang VPN"; "deposit_approved" -> "Isi saldo"; "admin_adjustment" -> "Penyesuaian admin"
-+                            "purchase_refund", "vpn_renewal_refund", "ppob_refund" -> "Saldo kembali"; "ppob_purchase" -> "Pulsa dan token"; else -> "Lainnya"
++                            "purchase_refund", "vpn_renewal_refund", "ppob_refund" -> "Saldo kembali"; "ppob_purchase" -> "Pulsa dan paket data"; else -> "Lainnya"
 +                        }, color = w.teks, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
 +                    )
 +                    Text(tanggal.format(Date(c.kapan)), color = w.redup, fontSize = 14.sp)
@@ -1131,6 +1271,7 @@ index 0000000..2f6f88b
 +    listOf(
 +        "Cara memakai VPN" to "Di Akun saya, tekan Sambungkan pada akun yang mau dipakai. Pertama kali, Android meminta izin VPN. Tekan OK.",
 +        "Saldo belum masuk" to "Pastikan yang dibayar sama persis dengan yang ditampilkan, sampai tiga angka terakhir. Kalau lewat 5 menit, buka lagi Isi saldo, lalu tekan Saya sudah bayar.",
++        "Config salah setelah diedit" to "Di tab VPN, buka Kelola config, lalu hapus config itu. Setelah itu tekan Sambungkan di Akun saya, config aslinya masuk lagi.",
 +        "VPN tidak tersambung" to "Periksa sisa hari akun, lalu matikan dan nyalakan data seluler. Setelah itu tekan Sambungkan lagi supaya config terbaru dipakai.",
 +    ).forEach { (j, i) ->
 +        Kartu(w) {
@@ -1146,10 +1287,10 @@ index 0000000..2f6f88b
 +}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/NexakuHome.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/NexakuHome.kt
 new file mode 100644
-index 0000000..7541f4c
+index 0000000..d0bb58f
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/NexakuHome.kt
-@@ -0,0 +1,783 @@
+@@ -0,0 +1,784 @@
 +package com.v2ray.ang.nexaku
 +
 +import android.content.Context
@@ -1419,6 +1560,7 @@ index 0000000..7541f4c
 +                tab = 0
 +                halaman = 0
 +            },
++            onEdit = { guid, isi -> onAction(MainAction.EditServer(guid, isi)) },
 +            onSegarkan = { onAction(MainAction.RefreshGroups) },
 +            onKeluar = {
 +                if (state.isRunning && Member.milik().containsKey(state.selectedGuid)) { onAction(MainAction.ToggleService); delay(1500) }
@@ -1918,12 +2060,12 @@ index 0000000..7541f4c
 +}
 +
 +@Composable
-+internal fun Kedua(w: Warna, teks: String, modifier: Modifier, warna: Color = w.aksen, onClick: () -> Unit) {
++internal fun Kedua(w: Warna, teks: String, modifier: Modifier, warna: Color = w.aksen, rapat: Boolean = false, onClick: () -> Unit) {
 +    Box(
 +        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(w.lembut)
-+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
++            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = if (rapat) 4.dp else 10.dp, vertical = 10.dp),
 +        contentAlignment = Alignment.Center,
-+    ) { Text(teks, color = warna, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center) }
++    ) { Text(teks, color = warna, fontSize = if (rapat) 14.sp else 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center) }
 +}
 +
 +@Composable

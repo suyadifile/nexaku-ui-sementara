@@ -2,7 +2,7 @@
 import base64, hashlib, json, struct, time, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 U, HARI = "11111111-2222-4333-8444-555555555555", 86400
-S = {"saldo": 25000, "akun": [["1", "Nexaku-Ani-1", time.time() + 3.5 * HARI, 1], ["2", "Nexaku-Ani-2", time.time() - HARI, 1]], "buku": [["deposit_approved", 25000]], "tagihan": None, "kunci": ""}
+S = {"saldo": 25000, "akun": [["1", "Nexaku-Ani-1", time.time() + 3.5 * HARI, 1], ["2", "Nexaku-Ani-2", time.time() - HARI, 1]], "buku": [["deposit_approved", 25000]], "tagihan": None, "pesan": [], "kunci": ""}
 iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t)); T = "ab" * 32
 def png():
     n = 232; b = b"".join(b"\0" + bytes(0 if ((x // 8) * 7 + (y // 8) * 5 + (x // 8) * (y // 8)) % 3 == 0 else 255 for x in range(n)) for y in range(n)); c = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
@@ -22,6 +22,8 @@ class H(BaseHTTPRequestHandler):
         if p == "/auth/google/finish": return s.out({"access_token": T}) if hashlib.sha256(b["kunci"].encode()).hexdigest() == (S["kunci"] or hashlib.sha256(b["kunci"].encode()).hexdigest()) and b["tiket"] == "ab" * 24 else s.out({"detail": "Login Google belum selesai."}, 401)
         if s.headers.get("authorization") != "Bearer " + T: return s.out({"detail": "Belum login"}, 401)
         tagihan(); a = p.split("/")
+        for o in S["pesan"]:
+            if time.time() - time.mktime(time.strptime(o["created_at"][:19], "%Y-%m-%dT%H:%M:%S")) + time.timezone > 30: o["status"] = "success"
         if p == "/me": return s.out({"id": "1", "email": "ani@contoh.id", "display_name": "Ani"})
         if p == "/wallet": return s.out({"member_id": "1", "balance_idr": S["saldo"]})
         if p == "/wallet/ledger": return s.out([{"id": str(i), "kind": k, "amount_idr": n, "created_at": iso(time.time())} for i, (k, n) in enumerate(S["buku"])])
@@ -39,5 +41,13 @@ class H(BaseHTTPRequestHandler):
             S["saldo"] -= 210 * b["duration_days"]; S["buku"].insert(0, ["vpn_renewal", -210 * b["duration_days"]]); return s.out({"ok": True}, 202)
         if p == "/deposits/quote" and m == "GET": return s.out({"quote": tagihan(), "min_idr": 10000, "auto": True})
         if p == "/deposits/quote": S["tagihan"] = [b["amount_idr"] + 537, time.time()]; return s.out(tagihan(), 201)
+        if p == "/ppob": return s.out({"enabled": True, "products": [{"sku": k, "name": n, "brand": m_, "kind": j, "description": d, "open": o, "price_idr": h} for k, n, m_, j, d, o, h in PRODUK], "orders": S["pesan"]})
+        if p == "/ppob/orders":
+            x = next(x for x in PRODUK if x[0] == b["sku"])
+            if s.headers.get("x-pin") != "123456": return s.out({"detail": "Masukkan PIN untuk melanjutkan."}, 428)
+            if b["expected_price_idr"] != x[6] or b["customer_no"] != "081234567890": return s.out({"detail": "Data tidak cocok"}, 422)
+            o = {"id": "p1", "name": x[1], "customer_no": b["customer_no"], "status": "pending", "created_at": iso(time.time()), "price_idr": x[6], "message": ""}; S["pesan"].insert(0, o); S["saldo"] -= x[6]; S["buku"].insert(0, ["ppob_purchase", -x[6]])
+            return s.out(o, 201)
         return s.out({"ok": True})
+PRODUK = [["t1", "Telkomsel Data 22 GB 7 Hari", "TELKOMSEL", "data", "", True, 14500], ["t2", "Telkomsel Data 50 GB", "TELKOMSEL", "data", "", False, 90000], ["x1", "XL Data 15 GB", "XL", "data", "", True, 8000], ["p1", "Telkomsel 5.000", "TELKOMSEL", "pulsa", "", True, 5500]]
 ThreadingHTTPServer(("0.0.0.0", 8099), H).serve_forever()

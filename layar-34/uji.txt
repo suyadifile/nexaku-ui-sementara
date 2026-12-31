@@ -1,0 +1,59 @@
+ok    terpasang
+ok    layar awal
+ok    tanpa merek lain
+ok    START tanpa akun membuka pilihan
+ok    link memasukkan akun
+ok    tanya sebelum menghapus
+ok    akun terhapus
+ok    tempel config
+ok    dua config, satu dipakai
+ok    urutan tombol
+ok    Ubah pada config yang tidak dipakai membuka isinya
+ok    yang dipakai tidak berganti
+ok    tombol sebaris, tulisan tidak terpotong
+ok    layar kecil huruf besar: tulisan tetap satu baris
+ok    config lain dihapus
+ok    tersambung
+ok    lalu lintas lewat server VPN
+ok    tes koneksi
+ok    kecepatan tampil
+ok    tetap tersambung setelah ditutup
+ok    lama sambungan tidak mengulang
+ok    notifikasi
+ok    akun yang sedang tersambung tidak terhapus
+ok    terputus
+ok    menu pembaruan
+ok    statistik bisa dimatikan
+ok    teks sembarangan tidak merusak
+ok    layar masuk
+ok    password salah ditolak
+ok    masuk member
+ok    akun dan sisa hari
+ok    sambungkan dari akun member
+ok    config member dipakai
+ok    harga perpanjang
+ok    perpanjang
+ok    sisa hari dan saldo berubah
+ok    PIN diminta
+ok    beli akun
+ok    harga 2 HP dipotong
+ok    QRIS tampil
+ok    QRIS tersimpan di galeri
+ok    saldo masuk sendiri
+ok    paket sesuai kartu
+ok    tanya nomor dulu
+ok    PIN paket data
+ok    paket data diproses
+ok    status berubah sendiri
+ok    edit membuka config
+ok    kembali dari edit
+ok    riwayat
+ok    tanya sebelum keluar
+ok    keluar
+ok    config member ikut hilang, tempelan tetap
+ok    masuk lewat Google
+ok    tersambung lagi
+ok    sesi palsu ditolak server asli, lewat VPN
+ok    server asli menjawab lewat VPN
+ok    tanpa VPN memang terhalang
+ok    tidak pernah mogok

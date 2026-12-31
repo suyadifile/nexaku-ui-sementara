@@ -1,5 +1,5 @@
 diff --git a/V2rayNG/app/build.gradle.kts b/V2rayNG/app/build.gradle.kts
-index 5e00085..ddfaa0b 100644
+index 5e000855856bff892f5ff07fb20153191724575a..ddfaa0bdd11af572ec2ff8a5eee4223186f15095 100644
 --- a/V2rayNG/app/build.gradle.kts
 +++ b/V2rayNG/app/build.gradle.kts
 @@ -20,11 +20,11 @@ android {
@@ -69,7 +69,7 @@ index 5e00085..ddfaa0b 100644
          }
      }
 diff --git a/V2rayNG/app/proguard-rules.pro b/V2rayNG/app/proguard-rules.pro
-index 481bb43..c22a575 100644
+index 481bb434814107eb79d7a30b676d344b0df2f8ce..c22a57502e64322505d09cc2c5a8ed39b5cd4089 100644
 --- a/V2rayNG/app/proguard-rules.pro
 +++ b/V2rayNG/app/proguard-rules.pro
 @@ -18,4 +18,13 @@
@@ -89,7 +89,7 @@ index 481bb43..c22a575 100644
 +-keepclassmembers enum * { *; }
 +-dontwarn **
 diff --git a/V2rayNG/app/src/main/AndroidManifest.xml b/V2rayNG/app/src/main/AndroidManifest.xml
-index 7d815ed..e12bd53 100644
+index 7d815edebbb435251758b97b696e7aa90f47ef60..e12bd53fff58be3540a4ebb5eba9de7fc5f99176 100644
 --- a/V2rayNG/app/src/main/AndroidManifest.xml
 +++ b/V2rayNG/app/src/main/AndroidManifest.xml
 @@ -31,6 +31,7 @@
@@ -121,7 +121,7 @@ index 7d815ed..e12bd53 100644
          </activity>
          <activity
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreOutboundBuilder.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreOutboundBuilder.kt
-index 6067ac4..d6c075f 100644
+index 6067ac4a4d7da07c684ec15dde9bc4aa8441904c..d6c075fb7a279ba3f6293ab5f192cb85853b7c5b 100644
 --- a/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreOutboundBuilder.kt
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreOutboundBuilder.kt
 @@ -715,7 +715,9 @@ object CoreOutboundBuilder {
@@ -136,7 +136,7 @@ index 6067ac4..d6c075f 100644
              when {
                  sniExt.isNotNullEmpty() && Utils.isDomainName(sniExt) -> sniExt
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/core/LauncherManager.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/core/LauncherManager.kt
-index 1ca5477..49ab8fc 100644
+index 1ca5477a1341b239301a9212efcbaae8e7bca17c..49ab8fc1cc216ae02e7b0e762e8c976dd8028b3c 100644
 --- a/V2rayNG/app/src/main/java/com/v2ray/ang/core/LauncherManager.kt
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/core/LauncherManager.kt
 @@ -95,7 +95,7 @@ object LauncherManager {
@@ -149,7 +149,7 @@ index 1ca5477..49ab8fc 100644
              Utils.setClipboard(context, context.getString(R.string.toast_allow_insecure_deprecated))
          }
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/handler/NotificationManager.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/handler/NotificationManager.kt
-index d3c9e2a..8abc47c 100644
+index d3c9e2ada8e785346c5a8242cc5e6774078a3aa4..8abc47c264829181d0d96fe5c3fc24e60239f9db 100644
 --- a/V2rayNG/app/src/main/java/com/v2ray/ang/handler/NotificationManager.kt
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/handler/NotificationManager.kt
 @@ -137,6 +137,7 @@ object NotificationManager {
@@ -195,7 +195,7 @@ index d3c9e2a..8abc47c 100644
              )
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Jaringan.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Jaringan.kt
 new file mode 100644
-index 0000000..23916c2
+index 0000000000000000000000000000000000000000..23916c2f878d33d5a15d73d910512ef0d3904a83
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Jaringan.kt
 @@ -0,0 +1,64 @@
@@ -265,7 +265,7 @@ index 0000000..23916c2
 +}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Member.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Member.kt
 new file mode 100644
-index 0000000..c4ae917
+index 0000000000000000000000000000000000000000..c4ae917cf838a841cb80bbca4c7f762d77dc8512
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Member.kt
 @@ -0,0 +1,339 @@
@@ -610,7 +610,7 @@ index 0000000..c4ae917
 +}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt
 new file mode 100644
-index 0000000..e8a6874
+index 0000000000000000000000000000000000000000..e8a687400cb9defe2d78bad8cda3ebb5705620d2
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt
 @@ -0,0 +1,671 @@
@@ -1287,10 +1287,10 @@ index 0000000..e8a6874
 +}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/NexakuHome.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/NexakuHome.kt
 new file mode 100644
-index 0000000..d0bb58f
+index 0000000000000000000000000000000000000000..b7d095e57b4b0b59051b15561a23ad10369774e4
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/NexakuHome.kt
-@@ -0,0 +1,784 @@
+@@ -0,0 +1,794 @@
 +package com.v2ray.ang.nexaku
 +
 +import android.content.Context
@@ -1359,6 +1359,7 @@ index 0000000..d0bb58f
 +import androidx.compose.ui.graphics.StrokeCap
 +import androidx.compose.ui.graphics.StrokeJoin
 +import androidx.compose.ui.graphics.drawscope.Stroke
++import androidx.compose.ui.platform.LocalConfiguration
 +import androidx.compose.ui.platform.LocalContext
 +import androidx.compose.ui.platform.LocalDensity
 +import androidx.compose.ui.semantics.Role
@@ -1988,6 +1989,7 @@ index 0000000..d0bb58f
 +    onBack: () -> Unit, onPilih: (ServersCache) -> Unit, onSalin: (ServersCache) -> Unit,
 +    onUbah: (ServersCache) -> Unit, onHapus: (ServersCache) -> Unit, onTambah: () -> Unit, onAction: (MainAction) -> Unit,
 +) {
++    val muat = LocalConfiguration.current.screenWidthDp >= 130 + 170 * LocalDensity.current.fontScale
 +    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
 +        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
 +            TextButton(onClick = onBack) { Text("Kembali", color = w.aksen, fontSize = 16.sp) }
@@ -2018,11 +2020,19 @@ index 0000000..d0bb58f
 +                        color = if (ini) w.aksen else w.redup, fontSize = 14.sp,
 +                        fontWeight = if (ini) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
 +                    )
-+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-+                        if (!ini) Kedua(w, "Pakai", Modifier.weight(1f)) { onPilih(a) }
-+                        Kedua(w, "Salin", Modifier.weight(1f)) { onSalin(a) }
-+                        if (ini) Kedua(w, "Ubah", Modifier.weight(1f)) { onUbah(a) }
-+                        Kedua(w, "Hapus", Modifier.weight(1f), w.bahaya) { onHapus(a) }
++                    val tombol = buildList<Triple<String, Color, () -> Unit>> {
++                        if (!ini) add(Triple("Pakai", w.aksen) { onPilih(a) })
++                        add(Triple("Ubah", w.aksen) { onUbah(a) })
++                        add(Triple("Salin", w.aksen) { onSalin(a) })
++                        add(Triple("Hapus", w.bahaya) { onHapus(a) })
++                    }
++                    // Empat tombol muat sebaris di hampir semua HP; layar sempit dengan huruf besar memakai dua baris.
++                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                        tombol.chunked(if (tombol.size > 3 && !muat) 2 else tombol.size).forEach { baris ->
++                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                                baris.forEach { (teks, warna, aksi) -> Kedua(w, teks, Modifier.weight(1f), warna, rapat = true, onClick = aksi) }
++                            }
++                        }
 +                    }
 +                }
 +            }
@@ -2077,7 +2087,7 @@ index 0000000..d0bb58f
 +}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Pembaruan.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Pembaruan.kt
 new file mode 100644
-index 0000000..a9810d4
+index 0000000000000000000000000000000000000000..a9810d45675fa91ab3128f1260c71305b781396d
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Pembaruan.kt
 @@ -0,0 +1,121 @@
@@ -2204,7 +2214,7 @@ index 0000000..a9810d4
 +}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Statistik.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Statistik.kt
 new file mode 100644
-index 0000000..c26ea5d
+index 0000000000000000000000000000000000000000..c26ea5df35d5659c97efbd735fa3ce21cf2a465c
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/Statistik.kt
 @@ -0,0 +1,77 @@
@@ -2287,7 +2297,7 @@ index 0000000..c26ea5d
 +}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/TrafficMonitor.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/TrafficMonitor.kt
 new file mode 100644
-index 0000000..b8a6146
+index 0000000000000000000000000000000000000000..b8a614659249983f8cb8d2ca34be4a90975381dc
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/TrafficMonitor.kt
 @@ -0,0 +1,95 @@
@@ -2387,7 +2397,7 @@ index 0000000..b8a6146
 +    }
 +}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/SettingsActivity.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/SettingsActivity.kt
-index 1a89c10..2b98311 100644
+index 1a89c103aeda33ba79c511f6e8444348c0c17fa5..2b983111d78886e0828a0ce00ed6d231069570df 100644
 --- a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/SettingsActivity.kt
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/SettingsActivity.kt
 @@ -146,7 +146,7 @@ fun SettingsScreen(
@@ -2400,7 +2410,7 @@ index 1a89c10..2b98311 100644
      var ipv6Enabled by rememberMmkvBool(AppConfig.PREF_IPV6_ENABLED, false)
      var preferIpv6 by rememberMmkvBool(AppConfig.PREF_PREFER_IPV6, false)
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/compose/Theme.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/compose/Theme.kt
-index cc1e537..b48aad7 100644
+index cc1e5371f1a69d22008ceccde56ad0d6529ea983..b48aad7b977bce50c0197f4a18b110bbefb08d0e 100644
 --- a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/compose/Theme.kt
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/compose/Theme.kt
 @@ -29,15 +29,15 @@ import kotlinx.coroutines.flow.StateFlow
@@ -2546,7 +2556,7 @@ index cc1e537..b48aad7 100644
  }
  
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainActivity.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainActivity.kt
-index 8e0cabc..5283ec0 100644
+index 8e0cabc8bdf2160a5c4bb0b6d531b77b7a625bf0..5283ec0c179ce85e5c5b3f732da57870affb96eb 100644
 --- a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainActivity.kt
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainActivity.kt
 @@ -30,7 +30,7 @@ import com.v2ray.ang.ui.mobile.SubSettingActivity
@@ -2578,7 +2588,7 @@ index 8e0cabc..5283ec0 100644
  
      private fun handleMainAction(action: MainAction) {
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/vm/MainViewModel.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/vm/MainViewModel.kt
-index 1b54728..b70866b 100644
+index 1b5472877d60a120ddf072a80e8494addfd7ca16..b70866bb334d5ed818ccb3c6f59abdf40c0345d5 100644
 --- a/V2rayNG/app/src/main/java/com/v2ray/ang/vm/MainViewModel.kt
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/vm/MainViewModel.kt
 @@ -652,7 +652,7 @@ class MainViewModel(
@@ -2606,7 +2616,7 @@ index 1b54728..b70866b 100644
              setupGroupTab(forceRefresh = true).join()
          }
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/vm/UrlSchemeViewModel.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/vm/UrlSchemeViewModel.kt
-index a04ffd1..52e562f 100644
+index a04ffd17219819773c48ec0256ed4e48ed740287..52e562fcd67e34a938a617d650305f331a179062 100644
 --- a/V2rayNG/app/src/main/java/com/v2ray/ang/vm/UrlSchemeViewModel.kt
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/vm/UrlSchemeViewModel.kt
 @@ -26,6 +26,12 @@ class UrlSchemeViewModel(application: Application) : BaseViewModel(application)
@@ -8375,7 +8385,7 @@ zZ^GYU4(#RtFF`LayOF|_7=j$`8j^Tu$YRd4f1`b`TQxwJV3(Kf2vHq5T&p3AIZ(US
 f0CEX<D_;KxMmLa2CtdfN00000NkvXXu0mjfr8UBG
 
 diff --git a/V2rayNG/app/src/main/res/values/ic_launcher_background.xml b/V2rayNG/app/src/main/res/values/ic_launcher_background.xml
-index c5d5899..22230fc 100644
+index c5d5899fdf0a1b144bf341b29e0c66ba50bbcedd..22230fc4829fc7f7af4ad3f17dd192da46aab3b2 100644
 --- a/V2rayNG/app/src/main/res/values/ic_launcher_background.xml
 +++ b/V2rayNG/app/src/main/res/values/ic_launcher_background.xml
 @@ -1,4 +1,4 @@
@@ -8386,7 +8396,7 @@ index c5d5899..22230fc 100644
  </resources>
 \ No newline at end of file
 diff --git a/V2rayNG/app/src/main/res/values/strings.xml b/V2rayNG/app/src/main/res/values/strings.xml
-index 6187c63..7a6eb8a 100644
+index 6187c6390973e43b41b169772f5a961b80809e01..7a6eb8a95831b5e96ccce4c094384d478fa78e19 100644
 --- a/V2rayNG/app/src/main/res/values/strings.xml
 +++ b/V2rayNG/app/src/main/res/values/strings.xml
 @@ -1,9 +1,9 @@

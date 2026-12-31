@@ -41,6 +41,25 @@ t = layar(); foto("3-akun"); ok("link memasukkan akun", "Nexaku-Budi-1" in t and
 ketuk("Kelola config"); foto("4-daftar"); ketuk("Salin"); time.sleep(2); ketuk("Hapus"); t = layar(); ok("tanya sebelum menghapus", "Hapus akun ini?" in t, t)
 n = len([x for x in pohon().iter("node") if x.get("text") == "Hapus"]); ketuk("Hapus", n - 1); time.sleep(3); t = layar(); ok("akun terhapus", "Belum ada config" in t, t); ketuk("Kembali"); time.sleep(1)
 ketuk("Tempel config"); ok("tempel config", tunggu(lambda: "Nexaku-Budi-1" in layar(), 15), layar())
+# "Ubah" ada di semua config, juga yang tidak dipakai (1.4.1)
+dua = "vless://22222222-3333-4444-8555-666666666666@10.0.2.9:18081?encryption=none&security=none&type=ws&path=%2Flain#Nexaku-Lain-2"
+adb("shell", f"am start -W -a android.intent.action.VIEW -d 'https://nexaku.com/app#{quote(dua, safe='')}' -n {A}/com.v2ray.ang.ui.UrlSchemeActivity"); time.sleep(6); sh(buka); time.sleep(3)
+ketuk("Kelola config"); isi = lambda: [x for x in layar().split("\n") if x.startswith("Nexaku-") or x in ("Dipakai", "Tidak dipakai", "Pakai", "Ubah", "Salin", "Hapus")]; t = isi(); foto("40-dua-config")
+nama = [x for x in t if x.startswith("Nexaku-")]; keadaan = [x for x in t if x in ("Dipakai", "Tidak dipakai")]; ok("dua config, satu dipakai", len(nama) == 2 and sorted(keadaan) == ["Dipakai", "Tidak dipakai"], t)
+ok("urutan tombol", [x for x in t if x in ("Pakai", "Ubah", "Salin", "Hapus")] == sum((["Pakai", "Ubah", "Salin", "Hapus"] if k == "Tidak dipakai" else ["Ubah", "Salin", "Hapus"] for k in keadaan), []), t)
+i = keadaan.index("Tidak dipakai"); alamat = "10.0.2.9" if nama[i] == "Nexaku-Lain-2" else "10.0.2.2"; ketuk("Ubah", i); ok("Ubah pada config yang tidak dipakai membuka isinya", tunggu(lambda: alamat in layar() and "Nexaku" in layar(), 20) and "Kelola config" not in layar(), layar()); foto("41-ubah")
+sh("input keyevent BACK"); time.sleep(2)
+if "Kelola config" not in layar(): sh("input keyevent BACK"); time.sleep(2)
+ok("yang dipakai tidak berganti", [x for x in isi() if x in ("Dipakai", "Tidak dipakai")] == keadaan, isi())
+def letak(): return [tuple(map(int, re.findall(r"\d+", x.get("bounds")))) for x in pohon().iter("node") if x.get("text") in ("Pakai", "Ubah", "Salin", "Hapus")]
+if nama[i] == "Nexaku-Budi-1": ketuk("Pakai"); time.sleep(1)
+tinggi = {d - b for a, b, c, d in letak()}; ok("tombol sebaris, tulisan tidak terpotong", len({b for a, b, c, d in letak()}) == 2 and max(tinggi) - min(tinggi) <= 2, letak())
+sh("wm size 720x1280; wm density 360; settings put system font_scale 1.3"); time.sleep(3); sh(buka); time.sleep(4)
+if "Tidak dipakai" not in layar(): ketuk("Kelola config")
+foto("42-kecil-besar"); tinggi = {d - b for a, b, c, d in letak()}; ok("layar kecil huruf besar: tulisan tetap satu baris", len(tinggi) and max(tinggi) - min(tinggi) <= 2 and max(tinggi) < 90, letak())
+sh("wm size reset; wm density reset; settings put system font_scale 1.0"); time.sleep(3); sh(buka); time.sleep(4)
+if "Tidak dipakai" not in layar(): ketuk("Kelola config")
+ketuk("Hapus", [x for x in isi() if x.startswith("Nexaku-")].index("Nexaku-Lain-2")); n = len([x for x in pohon().iter("node") if x.get("text") == "Hapus"]); ketuk("Hapus", n - 1); time.sleep(3); t = layar(); ok("config lain dihapus", "Nexaku-Lain-2" not in t and "Nexaku-Budi-1" in t, t); ketuk("Kembali"); time.sleep(1)
 # sambungkan
 ketuk("START"); time.sleep(4)
 for b in ("OK", "Oke", "ALLOW", "Allow"):

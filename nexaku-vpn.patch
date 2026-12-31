@@ -610,7 +610,7 @@ index 0000000000000000000000000000000000000000..c4ae917cf838a841cb80bbca4c7f762d
 +}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..8c0a35516b054ea760f4c687088781d6cd9f0c3d
+index 0000000000000000000000000000000000000000..23e889c67f81a74f5fe7c22b5fd8248f4becfe8a
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt
 @@ -0,0 +1,671 @@
@@ -868,7 +868,7 @@ index 0000000000000000000000000000000000000000..8c0a35516b054ea760f4c687088781d6
 +                "daftar" -> {
 +                    Kotak(w, "Nama", nama) { nama = it }
 +                    Kotak(w, "Email", email, KeyboardType.Email) { email = it }
-+                    Kotak(w, "Password, minimal 10 huruf atau angka", sandi, KeyboardType.Password, true) { sandi = it }
++                    Kotak(w, "Password, minimal 12 huruf atau angka", sandi, KeyboardType.Password, true) { sandi = it }
 +                    Utama(if (kerja.sibuk) "Sebentar..." else "Daftar") {
 +                        when {
 +                            nama.isBlank() || email.isBlank() -> kerja.galat = "Isi nama dan email dulu."

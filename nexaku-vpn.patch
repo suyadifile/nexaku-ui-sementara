@@ -610,7 +610,7 @@ index 0000000000000000000000000000000000000000..c4ae917cf838a841cb80bbca4c7f762d
 +}
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..e8a687400cb9defe2d78bad8cda3ebb5705620d2
+index 0000000000000000000000000000000000000000..8c0a35516b054ea760f4c687088781d6cd9f0c3d
 --- /dev/null
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/nexaku/MemberLayar.kt
 @@ -0,0 +1,671 @@
@@ -872,7 +872,7 @@ index 0000000000000000000000000000000000000000..e8a687400cb9defe2d78bad8cda3ebb5
 +                    Utama(if (kerja.sibuk) "Sebentar..." else "Daftar") {
 +                        when {
 +                            nama.isBlank() || email.isBlank() -> kerja.galat = "Isi nama dan email dulu."
-+                            sandi.length < 10 -> kerja.galat = "Password minimal 10 karakter."
++                            sandi.length < 12 -> kerja.galat = "Password minimal 12 karakter."
 +                            else -> kerjakan { if (Member.daftar(nama, email, sandi)) ke("kodeDaftar") else lanjut(null) }
 +                        }
 +                    }
@@ -895,9 +895,9 @@ index 0000000000000000000000000000000000000000..e8a687400cb9defe2d78bad8cda3ebb5
 +                "sandiBaru" -> {
 +                    Text("Kalau $email terdaftar, kodenya sudah dikirim. Cek juga folder Spam.", color = w.redup, fontSize = 15.sp)
 +                    Kotak(w, "Kode", kode, KeyboardType.Number) { kode = it.filter(Char::isDigit).take(6) }
-+                    Kotak(w, "Password baru, minimal 10 karakter", sandi, KeyboardType.Password, true) { sandi = it }
++                    Kotak(w, "Password baru, minimal 12 karakter", sandi, KeyboardType.Password, true) { sandi = it }
 +                    Utama(if (kerja.sibuk) "Sebentar..." else "Simpan password") {
-+                        if (kode.length != 6 || sandi.length < 10) kerja.galat = "Isi kode 6 angka dan password minimal 10 karakter."
++                        if (kode.length != 6 || sandi.length < 12) kerja.galat = "Isi kode 6 angka dan password minimal 12 karakter."
 +                        else kerjakan { Member.sandiBaru(email, kode, sandi); lanjut(Member.masuk(email, sandi)) }
 +                    }
 +                }

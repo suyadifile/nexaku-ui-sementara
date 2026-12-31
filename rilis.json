@@ -1,0 +1,17 @@
+{
+ "version": "1.4.1",
+ "version_code": 18,
+ "notes": "Tombol Ubah sekarang ada di semua config, bukan hanya yang sedang dipakai.",
+ "files": {
+  "arm64-v8a": {
+   "name": "nexaku-vpn-1.4.1-arm64-v8a.apk",
+   "sha256": "604236cd9b764950ad9651d31a9802ccc1883614a013dd5b034b15f8dd1e45e7",
+   "size": 24451244
+  },
+  "armeabi-v7a": {
+   "name": "nexaku-vpn-1.4.1-armeabi-v7a.apk",
+   "sha256": "e8134cc235f199ad7e4146369ccbfc579d2ac28f765e28a09e4425168201b311",
+   "size": 25032890
+  }
+ }
+}

@@ -1,0 +1,26 @@
+name: Uji naik versi
+on:
+  push:
+    branches: [uji-naik]
+permissions:
+  contents: write
+jobs:
+  naik:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          B=https://raw.githubusercontent.com/suyadifile/nexaku-ui-sementara
+          curl -fsSL $B/36ca89ab46866d98f4c22bf54cdcddbd7349dee7/arm64-v8a.b64 | base64 -d > lama.apk
+          curl -fsSL $B/apk-siap/nexaku-vpn-1.4.1-arm64-v8a.apk -o baru.apk
+          sha256sum *.apk
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with: { api-level: 34, arch: x86_64, target: google_apis, profile: pixel_5, script: python3 naik.py }
+      - if: always()
+        run: |
+          rm -rf /tmp/h && mkdir /tmp/h && cp -r hasil/* /tmp/h/ && cd /tmp/h && git init -qb hasil-naik && git add -A
+          git -c user.name=suyadifile -c user.email=191662873+suyadifile@users.noreply.github.com commit -qm "Hasil uji naik"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" hasil-naik

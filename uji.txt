@@ -1,0 +1,7 @@
+ok    1.4.0 terpasang
+ok    config masuk di 1.4.0
+ok    1.4.1 menimpa 1.4.0 (kunci sama)
+ok    config lama tetap ada
+ok    tombol Ubah ada
+ok    tidak bisa turun versi
+ok    tidak mogok

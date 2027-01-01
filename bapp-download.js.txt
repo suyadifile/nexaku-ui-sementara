@@ -1,0 +1,28 @@
+// Kartu unduhan aplikasi, dipakai halaman publik dan member. Tersembunyi sampai admin menyalakannya.
+(async()=>{'use strict';
+const boxes=[...document.querySelectorAll('[data-app-download]')];if(!boxes.length)return;
+let d;try{const r=await fetch('/api/app/info',{cache:'no-cache'});if(!r.ok)return;d=await r.json()}catch{return}
+if(!d.enabled||!d.github&&!d.files.length)return;
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e};
+const css=el('style');css.textContent=`.appdl-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:12px}
+.appdl-card{display:flex;flex-direction:column;gap:10px;padding:18px;border:1px solid var(--dl-line,#2c455f);border-radius:14px;background:var(--dl-card,#0c1b2d)}
+.appdl-card h3{margin:0;font-size:16px}.appdl-card p,.appdl-help{margin:0;color:var(--dl-mute,#a6b8ca);font-size:13px;line-height:1.6}
+.appdl-links{display:grid;gap:8px;margin-top:auto}
+.appdl-link{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px;padding:10px 15px;border:1px solid var(--dl-link,#55708a);border-radius:11px;color:var(--dl-ink,#edf5ff);font-size:14px;font-weight:700;text-decoration:none}
+.appdl-link small{font-size:12px;font-weight:600;opacity:.8;white-space:nowrap}.appdl-link.main{border-color:transparent;background:var(--dl-main,#5de1d0);color:var(--dl-on,#061521)}
+.appdl-link:hover{filter:brightness(1.08)}.appdl-link:focus-visible{outline:3px solid #73b7ff;outline-offset:2px}.appdl-help{margin-top:13px}`;document.head.appendChild(css);
+const size=n=>(n/1048576).toFixed(n<10485760?1:0).replace('.',',')+' MB';
+const link=(href,label,note,main)=>{const a=el('a','appdl-link'+(main?' main':''));a.href=href;a.append(el('span','',label));if(note)a.append(el('small','',note));return a};
+const card=(title,text)=>{const c=el('div','appdl-card');c.append(el('h3','',title),el('p','',text));const l=el('div','appdl-links');c.append(l);return [c,l]};
+for(const box of boxes){
+ const options=el('div','appdl-options');
+ if(d.github){const [c,l]=card('Unduh lewat GitHub','Halaman rilis resmi, berisi versi terbaru dan catatan perubahannya.');const a=link(d.github,'Buka GitHub','');a.target='_blank';a.rel='noopener';l.append(a);options.append(c)}
+ if(d.files.length){const v=d.files[0].version,[c,l]=card('Unduh langsung',(v?'Versi '+v+'. ':'')+'File APK diunduh dari server ini, tanpa membuka situs lain.');
+  // 64-bit lebih dulu karena cocok untuk kebanyakan HP.
+  [...d.files].sort((a,b)=>(a.variant==='armeabi-v7a')-(b.variant==='armeabi-v7a')).forEach((f,i)=>l.append(link(f.url,f.label,size(f.size),!i)));options.append(c)}
+ const two=d.files.some(f=>f.variant==='arm64-v8a')&&d.files.some(f=>f.variant==='armeabi-v7a');
+ box.append(options,...(d.note?[el('p','appdl-help',d.note)]:[]),el('p','appdl-help','Setelah terunduh, buka filenya lalu tekan Pasang. Kalau Android meminta izin, izinkan pemasangan dari browser ini.'+(two?' Kalau tertulis "Aplikasi tidak terpasang", coba file untuk HP lama.':'')));
+}
+document.querySelectorAll('[data-app-name]').forEach(e=>e.textContent=d.name);
+document.querySelectorAll('[data-app-show]').forEach(e=>{e.hidden=false});
+})();
